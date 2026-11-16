@@ -303,8 +303,8 @@ def test_revet_status_says_a_late_fetch_completes_no_season(
     assert revet_status.cmd_status(args, today=dt.date.fromisoformat(today)) == 0
     out = capsys.readouterr().out
     said = (
-        "on or after the judging date 2027-12-31 (decision 0040): "
-        "a light curve fetched now can complete no season"
+        f"Today, {today}, is on or after the judging date 2027-12-31 (decision 0040): "
+        "a light curve fetched now can complete no season; only one fetched before that date can."
     )
     assert (said in out) is late
 

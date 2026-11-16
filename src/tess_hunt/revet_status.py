@@ -177,8 +177,8 @@ def cmd_status(args, today: dt.date | None = None) -> int:
     if today >= prereg.JUDGED_BY:
         print(
             f"Today, {today}, is on or after the judging date {prereg.JUDGED_BY} (decision 0040): "
-            "a light curve fetched now can complete no season, and a signal not judged before "
-            "then stays untested.\n"
+            "a light curve fetched now can complete no season; only one fetched before that date "
+            "can.\n"
         )
     table = [
         [
