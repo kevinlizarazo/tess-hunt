@@ -354,6 +354,10 @@ Each directory under `ddt/` holds one DDT ask for a held signal, named as the si
   one row, with CRLF line ends. The DDT PI and who made the file when keep the template's placeholders.
 - `facts.toml`: each fact the proposal states about archives, dates and target lists, with the page it was read from
   and the date it was read.
+- `approval.toml`: the DDT office's answer, typed from its email: the date it came, the outcome, the cadence, the
+  sectors, the acknowledgements it asks for, quoted, and the program number as MIT's DDT page lists it. A preprint
+  whose light curve holds one of those sectors at that cadence acknowledges the program by that number
+  ([decision 0043](../docs/decisions/0043-the-preprint-for-a-pass.md)).
 
 Sending a proposal is the maintainer's act; `predictions/facts.toml` records 241522065-1's state with its date
 (`ddt_241522065`). These files hold no Gaia data, the star's Gaia DR3 source id included, so they are CC BY 4.0 whole.

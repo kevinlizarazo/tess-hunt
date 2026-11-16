@@ -51,8 +51,9 @@ AUTHOR_OPTIONAL = ("orcid", "email")
 DOIS = "results/predictions/dois.toml"
 # The TESS DDT office's answers, one `approval.toml` in each proposal's directory, which is named by its signal.
 DDT = "results/ddt"
-# The cadences an approval names, as the paper says them.
-CADENCES = {"2-min": "2-minute", "20-s": "20-second"}
+# The cadences an approval names: as the paper says them, and the exposure in seconds of the light-curve product they
+# give.
+CADENCES = {"2-min": ("2-minute", 120.0), "20-s": ("20-second", 20.0)}
 SECTORS = "benchmarks/tess_sectors.csv"
 # The injection-recovery run's recovered fraction by expected SNR, which the paper points to.
 COMPLETENESS = "completeness_snr.csv"
@@ -61,7 +62,8 @@ EXOFOP_STAR = "https://exofop.ipac.caltech.edu/tess/target.php?id={}"
 # draw Gaia DR3 stars, so they stay in the dataset under Gaia's terms and the paper is CC BY 4.0 whole.
 FIGURES = ("transits.png", "folds.png", "odd_even.png", "phase.png")
 # The paper's own captions for them, as plots.py draws them: the dossier's assume a reader inside the project. Each
-# opens with a phrase and no article (AAS). The fold's names `pdcsap`, vet-v3's fit family, whose file is frozen.
+# opens with a phrase and no article (AAS). The fold's caption names `pdcsap`, the fit family of vet-v3, whose file is
+# frozen; `_fit_family` refuses criteria with another.
 CAPTIONS = {
     "transits.png": "Each predicted transit in the light curve, one panel per transit, as relative flux against time "
     "from the predicted mid-transit time. Panel titles give the epoch (counted from <i>T</i><sub>0</sub>) and the "
@@ -943,15 +945,21 @@ def _same_fit(made: dict, recorded: dict) -> None:
             )
 
 
+def _transit_flux(time, exposure_days, t0, period, rp_rs, b, log_rho, q1, q2) -> np.ndarray:
+    """The fit's transit model at `time` for one set of its parameters, in `fit.NAMES` order, as fit_transit computes
+    it."""
+    # Kipping's q1 and q2 as fit_transit turns them into quadratic coefficients.
+    u1, u2 = 2.0 * np.sqrt(q1) * q2, np.sqrt(q1) * (1.0 - 2.0 * q2)
+    a_rs = a_rs_from_density(10.0**log_rho, period)
+    return light_curve(time, exposure_days, t0, period, rp_rs, a_rs, b, u1, u2)
+
+
 def _depths(samples: np.ndarray) -> np.ndarray:
     """Each sample's transit depth at mid-transit: the transit model's, with the sample's limb darkening and no
     exposure smearing, which belongs to a cadence and not to the transit."""
     out = np.empty(len(samples))
-    for i, (t0, period, rp_rs, b, log_rho, q1, q2) in enumerate(samples):
-        # Kipping's q1 and q2 as fit_transit turns them into quadratic coefficients.
-        u1, u2 = 2.0 * np.sqrt(q1) * q2, np.sqrt(q1) * (1.0 - 2.0 * q2)
-        a_rs = a_rs_from_density(10.0**log_rho, period)
-        out[i] = 1.0 - light_curve([t0], [0.0], t0, period, rp_rs, a_rs, b, u1, u2)[0]
+    for i, sample in enumerate(samples):
+        out[i] = 1.0 - _transit_flux([sample[0]], [0.0], *sample)[0]
     return out
 
 
@@ -2251,17 +2259,22 @@ def _data(record: Path, checks: dict, made: dict) -> dict:
 
 def ddt_programs(record: Path, repo: Path) -> list[dict]:
     """The approved DDT programs under results/ddt/ for the record's star whose sectors the record's light curve
-    holds: each approval's file, the star's TIC, the program number and cadence, and the approved sectors the light
-    curve holds. Any signal's proposal on the star counts, since the data are the star's."""
+    holds at the approved cadence: each approval's file, the star's TIC, the program number and cadence, and those
+    sectors. A sector the light curve holds only from full-frame images is not the program's data, whatever the
+    approval says. Any signal's proposal on the star counts, since the data are the star's."""
     checks = json.loads((record / "checks.json").read_text())
     tic = int(checks["tic"])
-    held = {int(s) for s in checks["sources"]}
     found = []
     for path in sorted((repo / DDT).glob("*/approval.toml")):
         if int(path.parent.name.split("-")[0]) != tic:
             continue
         approval = tomllib.loads(path.read_text())
-        sectors = sorted(held & set(approval["sectors"]))
+        seconds = CADENCES[approval["cadence"]][1]
+        sectors = sorted(
+            int(s)
+            for s, source in checks["sources"].items()
+            if int(s) in approval["sectors"] and source["cadence_s"] == seconds
+        )
         if approval["outcome"] == "approved" and sectors:
             found.append(
                 {
@@ -2279,7 +2292,7 @@ def _ddt_credit(programs: list[dict]) -> str:
     """The acknowledgement the DDT office asks of a paper that uses a program's data, for each program."""
     return " ".join(
         "We acknowledge the TESS mission and its Director's Discretionary Targets (DDT) program, through which TESS "
-        f"observed TIC {p['tic']} at {CADENCES[p['cadence']]} cadence in {prereg._sector_runs(p['sectors'])} "
+        f"observed TIC {p['tic']} at {CADENCES[p['cadence']][0]} cadence in {prereg._sector_runs(p['sectors'])} "
         f"(program {p['program']})."
         for p in programs
     )
@@ -2348,6 +2361,9 @@ def _figures(record: Path) -> dict:
     none when the record lacks one, so their placeholders raise."""
     if any(not (record / "plots" / name).is_file() for name in FIGURES):
         return {}
+    # Also checked here, as the text is rendered, so `preprint run` refuses before its run directory exists; `fold`
+    # draws the figure after.
+    _fit_family(_record_criteria(record, json.loads((record / "checks.json").read_text()))[1])
     return {
         f"figure_{Path(name).stem}": (
             f'<figure>\n<img src="{name}" alt="Figure {i}">\n<figcaption><b>Figure {i}.</b> '
@@ -2364,22 +2380,19 @@ def _model_curve(
     """The transit model of the fit's median parameters against hours from its mid-transit, across ±`half_hours`,
     integrated over `exposure_days` as the fit integrates each cadence."""
     hours = np.linspace(-half_hours, half_hours, MODEL_POINTS)
-    q1, q2 = median["q1"], median["q2"]
-    # Kipping's q1 and q2 as fit_transit turns them into quadratic coefficients.
-    u1, u2 = 2.0 * np.sqrt(q1) * q2, np.sqrt(q1) * (1.0 - 2.0 * q2)
-    a_rs = a_rs_from_density(10.0 ** median["log_rho"], median["period"])
-    flux = light_curve(
-        median["t0"] + hours / 24.0,
-        np.full(MODEL_POINTS, exposure_days),
-        median["t0"],
-        median["period"],
-        median["rp_rs"],
-        a_rs,
-        median["b"],
-        u1,
-        u2,
-    )
+    time = median["t0"] + hours / 24.0
+    flux = _transit_flux(time, np.full(MODEL_POINTS, exposure_days), *(median[n] for n in NAMES))
     return hours, flux
+
+
+def _fit_family(crit_vet: dict) -> None:
+    """Refuses vetting criteria whose fit reads another family than `pdcsap`, which Figure 2's caption names."""
+    fit = crit_vet["families"]["fit"]
+    if fit != "pdcsap":
+        raise SystemExit(
+            f"refused: the vetting criteria's [families] fit is {fit!r}, but Figure 2's caption names the pdcsap "
+            "family as the one the fit read"
+        )
 
 
 def fold(record: Path, posterior: dict, out: Path) -> Path:
@@ -2388,6 +2401,7 @@ def fold(record: Path, posterior: dict, out: Path) -> Path:
     the fit read. The search's box duration sets the window and the band, as in the record's plots."""
     checks = json.loads((record / "checks.json").read_text())
     crit_search, crit_vet = _record_criteria(record, checks)
+    _fit_family(crit_vet)
     lc = LightCurve.load(_light_curve(record)[1])
     # As vetting drew the record's plots: without the sectors vet dropped, detrended around the rows it masked.
     seen = lc.select(~np.isin(lc.sector, checks["dropped_suspect"]))

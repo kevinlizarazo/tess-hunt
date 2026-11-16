@@ -51,10 +51,10 @@ They are outputs of SPOC's data validation, whose DOIs and citation are in the t
 ## TESS DDT program
 
 The TESS mission's Director's Discretionary Targets (DDT) program approved 2-min data for TIC 241522065 in Sectors
-112 to 114 as program 105: the DDT office's email of 2026-11-15, recorded in
-[results/ddt/241522065-1/approval.toml](results/ddt/241522065-1/approval.toml), and MIT's DDT page
-(https://tess.mit.edu/science/ddt/, read 2026-11-16), which lists the program by that number. The office asks papers
-that use these data to acknowledge:
+112 to 114 as program 105. The DDT office's email of 2026-11-15 is recorded in
+[results/ddt/241522065-1/approval.toml](results/ddt/241522065-1/approval.toml); MIT's DDT page
+(https://tess.mit.edu/science/ddt/, read 2026-11-16) lists the program by that number. The office asks papers that use
+these data to acknowledge:
 
 - The TESS mission and its DDT program.
 - Your specific use of AI in developing your TESS proposal and data analysis, including the version number and AI

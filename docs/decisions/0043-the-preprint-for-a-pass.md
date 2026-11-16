@@ -12,8 +12,8 @@
   a preregistered result whose deposit came on or after the start of the first sector it predicts. Amended twice on
   2026-11-05 (below): the maintainer asked for the paper to follow journal conventions, then for the depth and the
   duration with errors from the reproduced density-prior posterior. Amended again on 2026-11-09 (below), on the
-  maintainer's decisions on the milestone review's findings, and on 2026-11-15 (below), on the TESS DDT office's
-  request that papers name the AI used and acknowledge its DDT program.
+  maintainer's decisions on the milestone review's findings, and on 2026-11-15 (below): the model named and the DDT
+  program acknowledged on the TESS DDT office's request, and the fold's model curve from the M6 design (2026-11-12).
 
 ## Context
 
@@ -305,8 +305,8 @@ above differ, this amendment holds.
 On 2026-11-15 the TESS DDT office approved 2-min data for TIC 241522065 in Sectors 112 to 114 and asked papers that
 use the data to acknowledge the TESS mission and its DDT program, and the specific use of AI in the proposal and the
 data analysis, with the version number and the vendor's name. The maintainer decided the paper's wording the same
-day. The fold's model curve, from the M6 design (section 4.10), changes the paper in the same build. Where this
-amendment and the text above differ, this amendment holds.
+day. The fold's model curve, from the M6 design (2026-11-12, section 4.10), changes the paper in the same build. Where
+this amendment and the text above differ, this amendment holds.
 
 - **The model named.** This replaces the Decision's "The paper and its Zenodo form name no model". The Use of LLMs
   paragraph is, word for word (the maintainer, 2026-11-15): "tess-hunt's code, its TESS DDT proposal and this paper's
@@ -319,12 +319,13 @@ amendment and the text above differ, this amendment holds.
   outcome, the cadence, the sectors, the two acknowledgements the office asked for, quoted, and the program number
   MIT's DDT page lists, 105 (read 2026-11-16). The proposal and `facts.toml` beside it don't change.
 - **The DDT program.** A paper whose record's light curve holds a sector of an approved program in `results/ddt/`
-  for its star, from any signal's proposal on the star, acknowledges the TESS mission and that program by its number
-  in the Acknowledgements, after the TESS credit, with the star, the cadence and the sectors the light curve holds.
-  The Zenodo description closes on the same sentence. `preprint run` refuses such a record while the approval's
-  number is empty, before any run directory exists, naming the `approval.toml`. A record whose light curve holds no
-  approved sector gets no DDT sentence. The run records each approval it read, with its sha256, in its
-  `provenance.json`, and the Zenodo form takes the sentence from there.
+  for its star, at the approved cadence (120 s for 2-min), from any signal's proposal on the star, acknowledges the
+  TESS mission and that program by its number in the Acknowledgements, after the TESS credit, with the star, the
+  cadence and those sectors. The Zenodo description closes on the same sentence. `preprint run` refuses such a record
+  while the approval's number is empty, before any run directory exists, naming the `approval.toml`. A record whose
+  light curve holds no approved sector at that cadence gets no DDT sentence: a sector it holds only from full-frame
+  images is not the program's data, whatever the approval says. The run records each approval it acknowledges, with
+  its sha256, in its `provenance.json`, and the Zenodo form takes the sentence from there.
 - **`ACKNOWLEDGEMENTS.md`** names the program for TIC 241522065 in Sectors 112 to 114 and what the office asks.
 - **The fold's model curve** (M6 design, section 4.10). This replaces the Decision's rule that the figures are the
   record's plots, for the fold only. `preprint run` draws Figure 2 again from the light curve the record's plots drew
@@ -335,8 +336,10 @@ amendment and the text above differ, this amendment holds.
   parameters, on a fine grid across the window, integrated over the exposure most of the panel's cadences share, from
   `lightcurve.py`'s cadence for each sector. QLP's panels draw none: QLP's depths read shallower on crowded stars
   ([0023](0023-product-families.md)), and the figure couldn't say why the curve missed them. The caption says which
-  panels carry the curve and what it is. The other three figures stay the record's, and the dossier's fold passes no
-  model, so published records' plots and every future dossier's plots are drawn as before.
+  panels carry the curve and what it is. It names `pdcsap`, vet-v3's fit family, so `preprint run` refuses
+  criteria whose fit reads another family, before its run directory exists. The other three figures stay the
+  record's, and the dossier's fold passes no model, so published records' plots and every future dossier's plots are
+  drawn as before.
 
 ## Limitations
 
@@ -383,7 +386,9 @@ amendment and the text above differ, this amendment holds.
   from the 2026-11-15 amendment `test_the_paper_names_the_model_in_its_use_of_llms_paragraph` (the paper and its
   Zenodo form), `test_a_record_with_ddt_sectors_acknowledges_the_program` (another star's approval and a declined one
   left out), `test_preprint_refuses_ddt_sectors_without_a_program_number`,
-  `test_a_record_without_ddt_sectors_has_no_ddt_line` and `test_preprint_folds_carry_the_fit_model`.
+  `test_a_record_without_ddt_sectors_has_no_ddt_line`,
+  `test_a_ddt_sector_held_only_from_full_frame_images_has_no_ddt_line` (at 200 s and at 1800 s),
+  `test_preprint_folds_carry_the_fit_model` and `test_the_fold_refuses_criteria_that_fit_another_family`.
 - [tests/test_plots.py](../../tests/test_plots.py): `test_each_plot_is_drawn_for_print` (the 2026-11-05 amendment's
   plot style), `test_the_phase_plot_cuts_a_noisy_light_curve_evenly`, and from the 2026-11-15 amendment
   `test_folds_draws_the_model_when_given_one` and `test_folds_without_a_model_draw_what_they_drew` (the dossier's

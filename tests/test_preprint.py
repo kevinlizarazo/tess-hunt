@@ -1278,11 +1278,20 @@ def approval(
     return path
 
 
-def with_ddt_sector(tmp_path, monkeypatch, program: str) -> tuple[Path, Path]:
-    """1-1's M3 record, held, then r2 on a light curve with Sector 112 added, called passed, and the DDT approval of
-    Sectors 112 to 114 for the star with `program`, all committed. Returns the repo and r2."""
+def with_ddt_sector(
+    tmp_path, monkeypatch, program: str, cadence_min: float = 2.0, product: str = "SPOC"
+) -> tuple[Path, Path]:
+    """1-1's M3 record, held, then r2 on a light curve with Sector 112 of `product` at `cadence_min` added, called
+    passed, and the DDT approval of 2-min data in Sectors 112 to 114 for the star with `program`, all committed.
+    Returns the repo and r2."""
     _, repo = published(tmp_path, monkeypatch, tc.HELD)
-    later = td.revetted(tmp_path, monkeypatch, td.revet_run(tmp_path, sector=112))
+    make = td.make_transit_lc
+    # revet_run makes its new sector at 30 minutes; the DDT's is at the cadence given.
+    monkeypatch.setattr(
+        td, "make_transit_lc", lambda **kw: make(**{**kw, "cadences": {112: cadence_min}})
+    )
+    lc_run = td.revet_run(tmp_path, sector=112, product=product)
+    later = td.revetted(tmp_path, monkeypatch, lc_run)
     r2 = td.called(repo / "results" / "vetting" / NAME / "r2")
     assert main(td.version_argv(later)) == 0
     (r2 / "call.toml").write_text(tc.edit(tc.PASSED, "44926986-1", NAME))
@@ -1356,6 +1365,20 @@ def test_a_record_without_ddt_sectors_has_no_ddt_line(tmp_path, monkeypatch, no_
     assert "Discretionary" not in text and "Discretionary" not in form
     assert described(form)[-1] == USE_OF_LLMS
     assert json.loads((run / "provenance.json").read_text())["ddt"] == []
+
+
+@pytest.mark.parametrize("cadence_min", [200.0 / 60.0, 30.0])
+def test_a_ddt_sector_held_only_from_full_frame_images_has_no_ddt_line(
+    tmp_path, monkeypatch, no_pdf, capsys, cadence_min
+):
+    # The approval names 2-min data in Sector 112, but the light curve holds S112 only from TESS-SPOC's full-frame
+    # images, at 200 s or 1800 s: the paper says no 2-minute observation, and an empty number refuses nothing.
+    repo, r2 = with_ddt_sector(tmp_path, monkeypatch, "", cadence_min, "TESS-SPOC")
+    sources = json.loads((r2 / "checks.json").read_text())["sources"]
+    assert sources["112"]["cadence_s"] == pytest.approx(cadence_min * 60.0)
+    assert preprint.ddt_programs(r2, repo) == []
+    run, form = run_and_form(tmp_path, capsys)
+    assert "Discretionary" not in (run / "preprint.md").read_text() and "Discretionary" not in form
 
 
 def test_the_dataset_lets_a_reader_recompute(tmp_path, monkeypatch, no_pdf):
@@ -2748,3 +2771,28 @@ def test_preprint_folds_carry_the_fit_model(tmp_path, monkeypatch, no_pdf):
         )
         assert np.allclose(flux, expected, rtol=0, atol=1e-12)
         assert flux.min() < 1.0 - 0.5 * median["rp_rs"] ** 2
+
+
+def test_the_fold_refuses_criteria_that_fit_another_family(tmp_path, monkeypatch, no_pdf):
+    # Figure 2's caption names pdcsap as the family the fit read, so criteria whose fit reads another are refused.
+    _, repo = published(tmp_path, monkeypatch)
+    record = repo / "results" / "vetting" / NAME
+    posterior = preprint.reproduce(record)
+    monkeypatch.setattr(preprint, "reproduce", lambda r: posterior)
+    criteria = preprint._record_criteria
+
+    def qlp_fit(record, checks):
+        crit_search, crit_vet = criteria(record, checks)
+        return crit_search, {**crit_vet, "families": {**crit_vet["families"], "fit": "qlp"}}
+
+    monkeypatch.setattr(preprint, "_record_criteria", qlp_fit)
+    message = re.escape(
+        "refused: the vetting criteria's [families] fit is 'qlp', but Figure 2's caption names the pdcsap family"
+    )
+    with pytest.raises(SystemExit, match=message):
+        preprint.fold(record, posterior, tmp_path / "folds.png")
+    assert not (tmp_path / "folds.png").exists()
+    # preprint run refuses as it renders the text, before its run directory exists.
+    with pytest.raises(SystemExit, match=message):
+        main(["preprint", "run", "--name", NAME])
+    assert runs_made(tmp_path) == []
