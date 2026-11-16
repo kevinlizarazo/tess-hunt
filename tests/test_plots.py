@@ -6,12 +6,13 @@ import pytest
 from PIL import Image
 from synthetic import make_lc, with_products
 
-from tess_hunt import plots
+from tess_hunt import plots, vetting
 from tess_hunt.config import load_criteria
 from tess_hunt.ephemeris import Ephemeris
 
 ROOT = Path(__file__).resolve().parents[1]
 VET3 = load_criteria(ROOT / "criteria" / "vet-v3.toml")
+SEARCH = load_criteria(ROOT / "criteria" / "search-v2.toml")
 EPH = Ephemeris(5.0, 1326.1, 0.13, 0.0017)
 PNG = b"\x89PNG\r\n\x1a\n"
 MODSHIFT = {
@@ -130,6 +131,98 @@ def test_each_plot_is_drawn_for_print(tmp_path, monkeypatch):
     [ax] = drawn["blank.png"].axes
     assert ax.get_title() == "" and drawn["blank.png"]._suptitle is None
     assert [t.get_text() for t in ax.texts] == ["TIC 1: phase: no data (no finite cadences)"]
+
+
+def kept(monkeypatch) -> dict:
+    """Each figure a plot saves, by file name, kept for inspection."""
+    drawn = {}
+    save = plots._save
+
+    def keep(fig, path):
+        drawn[path.name] = fig
+        return save(fig, path)
+
+    monkeypatch.setattr(plots, "_save", keep)
+    return drawn
+
+
+def artists(fig) -> list[tuple]:
+    """Each panel's title, its lines (marker, colour and number of points), its patches and its texts."""
+    return [
+        (
+            ax.get_title(),
+            [(line.get_marker(), line.get_color(), len(line.get_xdata())) for line in ax.lines],
+            len(ax.patches),
+            [text.get_text() for text in ax.texts],
+        )
+        for ax in fig.axes
+    ]
+
+
+def test_folds_without_a_model_draw_what_they_drew(tmp_path, monkeypatch):
+    drawn = kept(monkeypatch)
+    called = []
+    folds = plots.folds
+    monkeypatch.setattr(plots, "folds", lambda *a, **k: called.append(k) or folds(*a, **k))
+    checks = {
+        "dropped_suspect": [],
+        "masked": [],
+        "pixels": None,
+        "modshift": MODSHIFT,
+        "neighbours": NEIGHBOURS,
+    }
+    job = {"crit_search": SEARCH, "crit_vet": VET3, "eph": EPH, "pixel_limit": 15.0}
+    assert vetting._plots(planet_lc(), checks, job, tmp_path) == {}
+    # The dossier's call passes no model, and its figure holds the artists it held at 30bc756, before the model curve:
+    # cadences and bins in each panel, and the band.
+    assert called == [{}]
+    assert artists(drawn["folds.png"]) == [
+        ("pdcsap, season 0 (S1-2)", [(".", "0.65", 150), ("o", "C0", 25)], 1, []),
+        ("pdcsap, season 1 (S14-15)", [(".", "0.65", 125), ("o", "C0", 25)], 1, []),
+        ("qlp, season 0 (S1-2)", [(".", "0.65", 100), ("o", "C0", 25)], 1, []),
+        ("qlp, season 1 (S14-15)", [(".", "0.65", 112), ("o", "C0", 25)], 1, []),
+    ]
+
+
+def test_folds_draws_the_model_when_given_one(tmp_path, monkeypatch):
+    drawn = kept(monkeypatch)
+    # Season 0's PDCSAP panel holds 2-min S1 and 30-min S2, most of its cadences S1's; season 1's holds 10-min S14;
+    # QLP has no season 0 and 30-min S15.
+    cadences = {1: 2.0, 2: 30.0, 14: 10.0, 15: 30.0}
+    lc = make_lc(
+        sectors=tuple(cadences),
+        cadences=cadences,
+        noise_ppm=300.0,
+        signals=[(5.0, 1326.1, 0.13, 0.0017)],
+    )
+    lc = with_products(lc, {1: "SPOC", 2: "SPOC", 14: "TESS-SPOC", 15: "QLP"})
+    gap = VET3["holdout"]["season_gap_days"]
+    plots.folds(lc, EPH, VET3["families"], tmp_path / "without.png", gap)
+    # A curve for each exposure, told apart by its depth.
+    hours = np.linspace(-6.0, 6.0, 241)
+    model = {
+        float(e): (hours, 1.0 - e * (np.abs(hours) < 1.5)) for e in np.unique(lc.exposure_days())
+    }
+    plots.folds(lc, EPH, VET3["families"], tmp_path / "with.png", gap, model=model)
+    exposure = {s: lc.sources[str(s)]["cadence_s"] / 86400.0 for s in cadences}
+    panels = zip(
+        drawn["with.png"].axes,
+        drawn["without.png"].axes,
+        (exposure[1], exposure[14], None, None),
+        strict=True,
+    )
+    for ax, bare, shared in panels:
+        if shared is None:
+            # The fit read the PDCSAP family alone, so a QLP panel, with data or without, draws no curve.
+            assert ax.get_title().startswith("qlp")
+            assert len(ax.lines) == len(bare.lines)
+            continue
+        # One more line than without the model: the curve for the exposure most of the panel's cadences share, in
+        # ppm, drawn over the bins.
+        assert len(ax.lines) == len(bare.lines) + 1, ax.get_title()
+        curve = ax.lines[-1]
+        assert np.array_equal(curve.get_xdata(), hours)
+        assert np.allclose(curve.get_ydata(), (model[shared][1] - 1.0) * 1e6), ax.get_title()
 
 
 def test_the_phase_plot_cuts_a_noisy_light_curve_evenly(tmp_path, monkeypatch):

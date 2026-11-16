@@ -48,6 +48,22 @@ The novelty check reads SPOC's TCE statistics tables from MAST's TCE bulk downlo
 (https://archive.stsci.edu/tess/bulk_downloads/bulk_downloads_tce.html), which gives no DOI or citation for them.
 They are outputs of SPOC's data validation, whose DOIs and citation are in the table above.
 
+## TESS DDT program
+
+The TESS mission's Director's Discretionary Targets (DDT) program approved 2-min data for TIC 241522065 in Sectors
+112 to 114 as program 105: the DDT office's email of 2026-11-15, recorded in
+[results/ddt/241522065-1/approval.toml](results/ddt/241522065-1/approval.toml), and MIT's DDT page
+(https://tess.mit.edu/science/ddt/, read 2026-11-16), which lists the program by that number. The office asks papers
+that use these data to acknowledge:
+
+- The TESS mission and its DDT program.
+- Your specific use of AI in developing your TESS proposal and data analysis, including the version number and AI
+  vendor's name.
+
+A paper that uses these sectors' 2-min data acknowledges the TESS mission and the program by its number. tess-hunt's
+papers do, and their Use of LLMs paragraph names the model the code, the DDT proposal, the papers' text and their
+reviews were made with: Claude Opus 5.5, made by Anthropic, used through Claude Code.
+
 ## TESS Input Catalog
 
 The sample cut, the known-planet host filter and the density check use stellar parameters from the TESS Input

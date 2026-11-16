@@ -234,8 +234,8 @@ the target, high-resolution imaging and radial velocities show whether it is a p
 
 ## Acknowledgements
 
-This paper $tess_credit$qlp_credit This work uses stellar parameters from the TESS Input Catalog v8.2 (Stassun et al.
-2019; Paegert et al. 2021), queried through MAST.$gaia_credit
+This paper $tess_credit$ddt_credit$qlp_credit This work uses stellar parameters from the TESS Input Catalog v8.2
+(Stassun et al. 2019; Paegert et al. 2021), queried through MAST.$gaia_credit
 
 This research has made use of the Exoplanet Follow-up Observation Program (ExoFOP; DOI: 10.26134/ExoFOP5) website,
 which is operated by the California Institute of Technology, under contract with the National Aeronautics and Space
@@ -259,8 +259,9 @@ with its terms and the citation it asks for.
 
 ## Use of LLMs
 
-tess-hunt's code and this paper's text were written with LLM assistance. Adversarial reviews this paper quotes were
-assisted by LLMs. More information on models is available on GitHub.
+tess-hunt's code, its TESS DDT proposal and this paper's text were written with the assistance of Claude Opus 5.5, a
+large language model made by Anthropic, used through Claude Code. The adversarial reviews this paper quotes were run
+with the same model.
 
 ## Data Availability
 

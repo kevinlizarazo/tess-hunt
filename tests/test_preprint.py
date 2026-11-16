@@ -16,7 +16,7 @@ import test_calls as tc
 import test_dossier as td
 import test_vetting as tv
 
-from tess_hunt import calls, dossier, preprint, prereg, provenance, transit
+from tess_hunt import calls, dossier, plots, preprint, prereg, provenance, transit
 from tess_hunt.catalogs import KNOWN_COLUMNS
 from tess_hunt.cli import main
 from tess_hunt.config import load_criteria
@@ -1189,12 +1189,7 @@ def test_credits_and_disclosure_are_present(tmp_path, monkeypatch):
     assert "Huang et al. 2020b" not in text
     assert "Stassun et al. 2019" in text and "Paegert et al. 2021" in text
     assert "European Space Agency (ESA) mission Gaia" in text
-    # The disclosure, word for word and alone under its heading; the Facilities and Software lines close the
-    # Acknowledgements, and the back matter is in the order AAS sets it.
-    assert td.section(written, "Use of LLMs").strip() == (
-        "tess-hunt's code and this paper's text were written with LLM assistance. Adversarial reviews this paper "
-        "quotes were\nassisted by LLMs. More information on models is available on GitHub."
-    )
+    # The Facilities and Software lines close the Acknowledgements, and the back matter is in the order AAS sets it.
     acknowledgements = td.section(written, "Acknowledgements")
     assert '<p class="names"><b>Facilities:</b> TESS, Gaia</p>' in acknowledgements
     assert '<p class="names"><b>Software:</b> Astrocut (Brasseur et al. 2019),' in acknowledgements
@@ -1214,21 +1209,153 @@ def test_credits_and_disclosure_are_present(tmp_path, monkeypatch):
         "## Appendix A. Runs",
     ]
     assert [written.index(h) for h in order] == sorted(written.index(h) for h in order)
-    # The review and its refuters are described as the disclosure describes them, and no model is named.
+    # The review and its refuters are LLM-assisted in the body; only the Use of LLMs paragraph names the model.
     assert (
         f"An LLM-assisted adversarial review, dated {preprint._date(td.REVIEW['date'])}, looked for reasons"
         in text
     )
     assert "Refuters are separate LLM-assisted checks, each asked to disprove one finding." in text
-    assert td.REVIEW["model"] not in text
-    record = repo / "results" / "vetting" / NAME
-    found = preprint.values(record, preprint.load_author(repo / preprint.AUTHOR), repo)
-    assert td.REVIEW["model"] not in found.values()
     # Gaia is credited, and named a facility, when the dataset holds Gaia data.
     monkeypatch.setattr(preprint, "GAIA_FILES", set())
     without = paper(repo)
     assert "European Space Agency (ESA) mission Gaia" not in without
     assert '<p class="names"><b>Facilities:</b> TESS</p>' in without
+
+
+# The Use of LLMs paragraph, word for word (the maintainer, 2026-11-15; decision 0043's amendment of that date).
+USE_OF_LLMS = (
+    "tess-hunt's code, its TESS DDT proposal and this paper's text were written with the assistance of Claude Opus "
+    "5.5, a large language model made by Anthropic, used through Claude Code. The adversarial reviews this paper "
+    "quotes were run with the same model."
+)
+# Models' and their makers' names, which no text of the paper or its Zenodo form gives outside that paragraph.
+MODEL_NAMES = r"\b(?:Claude|Anthropic|Opus|Sonnet|Haiku|Fable|GPT|ChatGPT|OpenAI|Llama|Mistral)\b"
+
+
+def run_and_form(tmp_path: Path, capsys) -> tuple[Path, str]:
+    """A preprint run, marked production as the maintainer's would be, and its Zenodo form."""
+    before = set(runs_made(tmp_path))
+    assert main(["preprint", "run", "--name", NAME]) == 0
+    [run] = set(runs_made(tmp_path)) - before
+    td.production(run)
+    capsys.readouterr()
+    assert main(["preprint", "zenodo", "--run", run.name]) == 0
+    return run, capsys.readouterr().out
+
+
+def described(form: str) -> list[str]:
+    """The Zenodo form's description, by paragraph."""
+    return form.split("## Description\n")[1].split("\n## ")[0].strip().split("\n\n")
+
+
+def test_the_paper_names_the_model_in_its_use_of_llms_paragraph(
+    tmp_path, monkeypatch, no_pdf, capsys
+):
+    published(tmp_path, monkeypatch)
+    run, form = run_and_form(tmp_path, capsys)
+    written = (run / "preprint.md").read_text()
+    # The paragraph word for word, alone under its heading, and no other text naming a model: neither the model the
+    # review records nor any model's or maker's name.
+    assert " ".join(td.section(written, "Use of LLMs").split()) == USE_OF_LLMS
+    assert td.REVIEW["model"] not in written
+    assert re.findall(MODEL_NAMES, " ".join(written.split()).replace(USE_OF_LLMS, "")) == []
+    # The Zenodo form names the model the same way, in its description, and nowhere else.
+    assert USE_OF_LLMS in described(form)
+    assert td.REVIEW["model"] not in form
+    assert re.findall(MODEL_NAMES, form.replace(USE_OF_LLMS, "")) == []
+
+
+def approval(
+    repo: Path, name: str, program: str, sectors=(112, 113, 114), outcome: str = "approved"
+) -> Path:
+    """The DDT office's answer to `name`'s proposal, as results/ddt/<name>/approval.toml records it."""
+    path = repo / "results" / "ddt" / name / "approval.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        f'received = 2026-11-15\noutcome = "{outcome}"\ncadence = "2-min"\nsectors = {list(sectors)}\n'
+        f'program = "{program}"\nacknowledge = ["The TESS mission and its DDT program."]\n'
+    )
+    return path
+
+
+def with_ddt_sector(tmp_path, monkeypatch, program: str) -> tuple[Path, Path]:
+    """1-1's M3 record, held, then r2 on a light curve with Sector 112 added, called passed, and the DDT approval of
+    Sectors 112 to 114 for the star with `program`, all committed. Returns the repo and r2."""
+    _, repo = published(tmp_path, monkeypatch, tc.HELD)
+    later = td.revetted(tmp_path, monkeypatch, td.revet_run(tmp_path, sector=112))
+    r2 = td.called(repo / "results" / "vetting" / NAME / "r2")
+    assert main(td.version_argv(later)) == 0
+    (r2 / "call.toml").write_text(tc.edit(tc.PASSED, "44926986-1", NAME))
+    approval(repo, NAME, program)
+    commit(repo)
+    # r2's checks don't meet the "passed" bar, which passed_record's tests cover; the run renders r2 all the same.
+    monkeypatch.setattr(preprint, "passed_record", lambda signal: signal / "r2")
+    return repo, r2
+
+
+# The acknowledgement a paper whose light curve holds Sector 112 gives for the fixture's approval.
+DDT_CREDIT = (
+    "We acknowledge the TESS mission and its Director's Discretionary Targets (DDT) program, through which TESS "
+    "observed TIC 1 at 2-minute cadence in Sector 112 (program DDT-999)."
+)
+
+
+def test_a_record_with_ddt_sectors_acknowledges_the_program(tmp_path, monkeypatch, no_pdf, capsys):
+    repo, r2 = with_ddt_sector(tmp_path, monkeypatch, "DDT-999")
+    # Another star's approval, and a declined one for this star, though the light curve holds their sectors.
+    approval(repo, "2-1", "DDT-998", sectors=(1, 2, 112))
+    approval(repo, "1-2", "DDT-997", sectors=(112,), outcome="declined")
+    commit(repo)
+    assert preprint.ddt_programs(r2, repo) == [
+        {
+            "file": f"results/ddt/{NAME}/approval.toml",
+            "tic": 1,
+            "program": "DDT-999",
+            "cadence": "2-min",
+            "sectors": [112],
+        }
+    ]
+    run, form = run_and_form(tmp_path, capsys)
+    acknowledgements = " ".join(
+        td.section((run / "preprint.md").read_text(), "Acknowledgements").split()
+    )
+    assert (
+        f"This paper {prereg.TESS_CREDIT} {DDT_CREDIT} This work uses stellar" in acknowledgements
+    )
+    assert "DDT-998" not in acknowledgements and "DDT-997" not in acknowledgements
+    # The Zenodo form says the same, after the Use of LLMs paragraph.
+    assert described(form)[-2:] == [USE_OF_LLMS, DDT_CREDIT]
+    # The run records the approval it read.
+    made = json.loads((run / "provenance.json").read_text())
+    assert made["ddt"] == preprint.ddt_programs(r2, repo)
+    assert made["inputs"][f"ddt_{NAME}"]["sha256"] == sha256_file(
+        repo / "results" / "ddt" / NAME / "approval.toml"
+    )
+
+
+def test_preprint_refuses_ddt_sectors_without_a_program_number(tmp_path, monkeypatch, no_pdf):
+    with_ddt_sector(tmp_path, monkeypatch, "")
+    with pytest.raises(
+        SystemExit, match=rf"results/ddt/{NAME}/approval\.toml gives no program number"
+    ):
+        main(["preprint", "run", "--name", NAME])
+    assert runs_made(tmp_path) == []
+
+
+def test_a_record_without_ddt_sectors_has_no_ddt_line(tmp_path, monkeypatch, no_pdf, capsys):
+    _, repo = published(tmp_path, monkeypatch)
+    # The star's approval, with no program number, for sectors its light curve (Sectors 1, 2 and 64) doesn't hold: no
+    # line, and no refusal, which is for sectors the paper uses.
+    approval(repo, NAME, "")
+    commit(repo)
+    assert preprint.ddt_programs(repo / "results" / "vetting" / NAME, repo) == []
+    run, form = run_and_form(tmp_path, capsys)
+    text = (run / "preprint.md").read_text()
+    acknowledgements = " ".join(td.section(text, "Acknowledgements").split())
+    assert f"This paper {prereg.TESS_CREDIT} This work uses stellar" in acknowledgements
+    assert "Discretionary" not in text and "Discretionary" not in form
+    assert described(form)[-1] == USE_OF_LLMS
+    assert json.loads((run / "provenance.json").read_text())["ddt"] == []
 
 
 def test_the_dataset_lets_a_reader_recompute(tmp_path, monkeypatch, no_pdf):
@@ -1419,7 +1546,7 @@ def test_zenodo_prints_the_form_from_the_run(tmp_path, monkeypatch, no_pdf, caps
     assert description.lstrip().startswith("We report a transiting planet candidate around TIC 1")
     assert "<sup>" not in description and "<sub>" not in description and "<i>" not in description
     assert "Keywords" not in description and "Facilities" not in description
-    assert "More information on models is available on GitHub." in description
+    assert USE_OF_LLMS in description
     # Otherwise the Abstract's text as the paper prints it, with no claim the Abstract does not make.
     abstract = td.section((first / "preprint.md").read_text(), "Abstract").split("\n\n")[0]
     assert description.strip().split("\n\n")[0] == " ".join(preprint._plain(abstract).split())
@@ -2569,3 +2696,55 @@ def test_the_figures_and_references_are_the_papers_own(tmp_path, monkeypatch):
     running = text.split("## Acknowledgements")[0]
     assert re.findall(r"https?://\S+", running) == []
     assert "footnote" not in text and "footnote" not in preprint.STYLE
+
+
+def test_preprint_folds_carry_the_fit_model(tmp_path, monkeypatch, no_pdf):
+    _, repo = published(tmp_path, monkeypatch)
+    record = repo / "results" / "vetting" / NAME
+    seen = []
+    folds = plots.folds
+
+    def spy(lc, eph, families, path, season_gap_days, model=None):
+        seen.append({"lc": lc, "eph": eph, "path": path, "model": model})
+        return folds(lc, eph, families, path, season_gap_days, model=model)
+
+    monkeypatch.setattr(plots, "folds", spy)
+    assert main(["preprint", "run", "--name", NAME]) == 0
+    [run] = runs_made(tmp_path)
+    [call] = seen
+    # The paper's fold is drawn into the run; its other figures are the record's.
+    assert call["path"] == run / "folds.png"
+    for name in preprint.FIGURES:
+        if name != "folds.png":
+            assert sha256_file(run / name) == sha256_file(record / "plots" / name), name
+    # From the light curve the record's plots drew, without the timing-suspect S64.
+    checks = json.loads((record / "checks.json").read_text())
+    assert checks["dropped_suspect"] == [64] and set(call["lc"].sector) == {1, 2}
+    # Folded on the fit's median period and mid-transit time, Table 1's, with the search's box duration, which the
+    # band and the window use.
+    posterior = preprint.reproduce(record)
+    median = dict(zip(preprint.NAMES, np.median(posterior["samples"], axis=0), strict=True))
+    eph = call["eph"]
+    assert (eph.period, eph.t0) == (median["period"], median["t0"])
+    assert eph.duration == checks["ephemeris"]["duration"]
+    # A curve for each exposure the light curve holds: batman's transit of the posterior's median parameters,
+    # integrated over that exposure, on a fine grid across the fold's window.
+    assert set(call["model"]) == set(call["lc"].exposure_days())
+    q1, q2 = median["q1"], median["q2"]
+    a_rs = transit.a_rs_from_density(10.0 ** median["log_rho"], median["period"])
+    half = plots.HALF_WINDOW_DURATIONS * eph.duration * 24.0
+    for exposure, (hours, flux) in call["model"].items():
+        assert hours[0] == -half and hours[-1] == half and len(hours) > 500
+        expected = transit.light_curve(
+            median["t0"] + hours / 24.0,
+            np.full(len(hours), exposure),
+            median["t0"],
+            median["period"],
+            median["rp_rs"],
+            a_rs,
+            median["b"],
+            2.0 * np.sqrt(q1) * q2,
+            np.sqrt(q1) * (1.0 - 2.0 * q2),
+        )
+        assert np.allclose(flux, expected, rtol=0, atol=1e-12)
+        assert flux.min() < 1.0 - 0.5 * median["rp_rs"] ** 2
