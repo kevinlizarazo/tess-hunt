@@ -51,9 +51,10 @@ AUTHOR_OPTIONAL = ("orcid", "email")
 DOIS = "results/predictions/dois.toml"
 # The TESS DDT office's answers, one `approval.toml` in each proposal's directory, which is named by its signal.
 DDT = "results/ddt"
-# The cadences an approval names: as the paper says them, and the exposure in seconds of the light-curve product they
-# give.
-CADENCES = {"2-min": ("2-minute", 120.0), "20-s": ("20-second", 20.0)}
+# The cadences an approval may name: as the paper says them, and the exposure in seconds of the light-curve product
+# they give. Fetch keeps no SPOC product under 100 s (mast.py), so a 20-s program's data never reach a light curve, and
+# an approval at any cadence not here is refused.
+CADENCES = {"2-min": ("2-minute", 120.0)}
 SECTORS = "benchmarks/tess_sectors.csv"
 # The injection-recovery run's recovered fraction by expected SNR, which the paper points to.
 COMPLETENESS = "completeness_snr.csv"
@@ -2261,7 +2262,8 @@ def ddt_programs(record: Path, repo: Path) -> list[dict]:
     """The approved DDT programs under results/ddt/ for the record's star whose sectors the record's light curve
     holds at the approved cadence: each approval's file, the star's TIC, the program number and cadence, and those
     sectors. A sector the light curve holds only from full-frame images is not the program's data, whatever the
-    approval says. Any signal's proposal on the star counts, since the data are the star's."""
+    approval says. Any signal's proposal on the star counts, since the data are the star's. An approved one at a
+    cadence not in CADENCES is refused."""
     checks = json.loads((record / "checks.json").read_text())
     tic = int(checks["tic"])
     found = []
@@ -2269,16 +2271,24 @@ def ddt_programs(record: Path, repo: Path) -> list[dict]:
         if int(path.parent.name.split("-")[0]) != tic:
             continue
         approval = tomllib.loads(path.read_text())
+        if approval["outcome"] != "approved":
+            continue
+        file = path.relative_to(repo)
+        if approval["cadence"] not in CADENCES:
+            raise SystemExit(
+                f"refused: {file} names cadence {approval['cadence']!r}, which no light curve tess-hunt fetches "
+                f"holds (only {', '.join(CADENCES)}), so the paper can't tell whether it uses the program's data"
+            )
         seconds = CADENCES[approval["cadence"]][1]
         sectors = sorted(
             int(s)
             for s, source in checks["sources"].items()
             if int(s) in approval["sectors"] and source["cadence_s"] == seconds
         )
-        if approval["outcome"] == "approved" and sectors:
+        if sectors:
             found.append(
                 {
-                    "file": str(path.relative_to(repo)),
+                    "file": str(file),
                     "tic": tic,
                     "program": approval["program"],
                     "cadence": approval["cadence"],

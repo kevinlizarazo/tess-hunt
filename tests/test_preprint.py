@@ -1266,13 +1266,18 @@ def test_the_paper_names_the_model_in_its_use_of_llms_paragraph(
 
 
 def approval(
-    repo: Path, name: str, program: str, sectors=(112, 113, 114), outcome: str = "approved"
+    repo: Path,
+    name: str,
+    program: str,
+    sectors=(112, 113, 114),
+    outcome: str = "approved",
+    cadence: str = "2-min",
 ) -> Path:
     """The DDT office's answer to `name`'s proposal, as results/ddt/<name>/approval.toml records it."""
     path = repo / "results" / "ddt" / name / "approval.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        f'received = 2026-11-15\noutcome = "{outcome}"\ncadence = "2-min"\nsectors = {list(sectors)}\n'
+        f'received = 2026-11-15\noutcome = "{outcome}"\ncadence = "{cadence}"\nsectors = {list(sectors)}\n'
         f'program = "{program}"\nacknowledge = ["The TESS mission and its DDT program."]\n'
     )
     return path
@@ -1379,6 +1384,24 @@ def test_a_ddt_sector_held_only_from_full_frame_images_has_no_ddt_line(
     assert preprint.ddt_programs(r2, repo) == []
     run, form = run_and_form(tmp_path, capsys)
     assert "Discretionary" not in (run / "preprint.md").read_text() and "Discretionary" not in form
+
+
+def test_an_approval_at_a_cadence_no_light_curve_holds_is_refused(tmp_path, monkeypatch, no_pdf):
+    # Fetch keeps no SPOC product under 100 s, so a 20-s program's data never reach a light curve, and the paper can't
+    # tell whether it uses them: a declined 20-s approval is passed over, an approved one refused.
+    _, repo = published(tmp_path, monkeypatch)
+    record = repo / "results" / "vetting" / NAME
+    approval(repo, NAME, "DDT-999", outcome="declined", cadence="20-s")
+    commit(repo)
+    assert preprint.ddt_programs(record, repo) == []
+    approval(repo, "1-2", "DDT-998", cadence="20-s")
+    commit(repo)
+    message = re.escape("refused: results/ddt/1-2/approval.toml names cadence '20-s'")
+    with pytest.raises(SystemExit, match=message):
+        preprint.ddt_programs(record, repo)
+    with pytest.raises(SystemExit, match=message):
+        main(["preprint", "run", "--name", NAME])
+    assert runs_made(tmp_path) == []
 
 
 def test_the_dataset_lets_a_reader_recompute(tmp_path, monkeypatch, no_pdf):

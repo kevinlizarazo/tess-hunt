@@ -325,7 +325,10 @@ this amendment and the text above differ, this amendment holds.
   while the approval's number is empty, before any run directory exists, naming the `approval.toml`. A record whose
   light curve holds no approved sector at that cadence gets no DDT sentence: a sector it holds only from full-frame
   images is not the program's data, whatever the approval says. The run records each approval it acknowledges, with
-  its sha256, in its `provenance.json`, and the Zenodo form takes the sentence from there.
+  its sha256, in its `provenance.json`, and the Zenodo form takes the sentence from there. Only an approved approval
+  is read further. One at a cadence other than 2-min, such as 20-s, is refused, naming the `approval.toml` and the
+  cadence: fetch keeps no SPOC product under 100 s, so its data could never be in the light curve, and the paper
+  couldn't tell whether it uses them.
 - **`ACKNOWLEDGEMENTS.md`** names the program for TIC 241522065 in Sectors 112 to 114 and what the office asks.
 - **The fold's model curve** (M6 design, section 4.10). This replaces the Decision's rule that the figures are the
   record's plots, for the fold only. `preprint run` draws Figure 2 again from the light curve the record's plots drew
@@ -388,6 +391,7 @@ this amendment and the text above differ, this amendment holds.
   left out), `test_preprint_refuses_ddt_sectors_without_a_program_number`,
   `test_a_record_without_ddt_sectors_has_no_ddt_line`,
   `test_a_ddt_sector_held_only_from_full_frame_images_has_no_ddt_line` (at 200 s and at 1800 s),
+  `test_an_approval_at_a_cadence_no_light_curve_holds_is_refused` (a declined 20-s one passed over),
   `test_preprint_folds_carry_the_fit_model` and `test_the_fold_refuses_criteria_that_fit_another_family`.
 - [tests/test_plots.py](../../tests/test_plots.py): `test_each_plot_is_drawn_for_print` (the 2026-11-05 amendment's
   plot style), `test_the_phase_plot_cuts_a_noisy_light_curve_evenly`, and from the 2026-11-15 amendment

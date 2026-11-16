@@ -2,7 +2,7 @@
 # for TIC 241522065 in Sectors 112 to 114. `acknowledge` quotes what the email asks papers that use the data to
 # acknowledge. `program` is the program's number as MIT's DDT page (https://tess.mit.edu/science/ddt/) prints it, read
 # on 2026-11-16 in the row "Transiting planet candidate TIC 241522065". `preprint run` refuses a record whose light
-# curve holds one of these sectors while `program` is empty.
+# curve holds one of these sectors at 2-min cadence while `program` is empty.
 received = 2026-11-15
 outcome = "approved"
 cadence = "2-min"
