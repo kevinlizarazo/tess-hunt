@@ -2051,8 +2051,9 @@ def _prereg(record: Path, repo: Path, call: dict, version: str) -> dict:
     """The preregistered test of a later season (decision 0040): when it was deposited, its result and what the result
     shows, and the Summary's sentence on it. Without one, the paper says once that it makes no blind prediction, and
     names no preregistered test in Section 1 or Section 7's heading. A judged result without its depth or error leaves
-    the paper's placeholder unfilled, so it raises. Refuses, before any run directory, a deposit Zenodo published on or
-    after the day TESS began observing the first sector it predicts, since the paper says the prediction came first."""
+    the paper's placeholder unfilled, so it raises; a null cadence count, significance or expected significance raises
+    naming the field. Refuses, before any run directory, a deposit Zenodo published on or after the day TESS began
+    observing the first sector it predicts, since the paper says the prediction came first."""
     path = record / "prereg.json"
     if not path.is_file():
         return {
@@ -2100,10 +2101,13 @@ def _prereg(record: Path, repo: Path, call: dict, version: str) -> dict:
                 "conclusion_prereg": CONCLUSION_RESULT[result],
             }
         verb = "replicate the signal" if p["result"] == "replicated" else "miss the prediction"
+        n = _needed(_number(p["n"], "d"), "prereg.json n")
+        sigma = _needed(_number(p["sigma"], ".2f"), "prereg.json sigma")
+        expected = _needed(_number(p["expected_snr"], ".2f"), "prereg.json expected_snr")
         said = (
-            f"As of {_date(as_of)}, the new sectors {verb}. The {p['n']} cadences in the cores of the predicted "
-            f"transits give a depth of {depth} ± {err} ppm, a significance of {p['sigma']:.2f}σ against the "
-            f"{p['expected_snr']:.2f}σ the test expected."
+            f"As of {_date(as_of)}, the new sectors {verb}. The {n} cadences in the cores of the predicted "
+            f"transits give a depth of {depth} ± {err} ppm, a significance of {sigma}σ against the "
+            f"{expected}σ the test expected."
         )
         if "tension" in p:
             said += (

@@ -5,9 +5,9 @@ this directory). The exceptions are Gaia data (credit: ESA/Gaia/DPAC): the `ruwe
 tables, the RUWE values the published controls quote, the Gaia DR3 values the pixel check's diagnosis, the
 neighbour-epoch measurements and the TIC-duplicate measurement quote or hold, the TIC-carried Gaia DR2 values the
 TIC-duplicate measurement holds (all under [Runs](#runs)), the Gaia DR3 parts of the vetting records and the Gaia DR2
-and DR3 values their reviews quote, listed under [Vetting](#vetting), and any such value a preprint quotes from a
-review or a call or gives in a note beside it ([Preprints](#preprints)). They stay under ESA's CC BY-NC 3.0 IGO terms
-(https://www.cosmos.esa.int/web/gaia-users/license), not CC BY 4.0.
+and DR3 values their reviews, calls and notes quote, listed under [Vetting](#vetting), and any such value a
+preprint quotes from a review or a call or gives in a note beside it ([Preprints](#preprints)). They stay under ESA's
+CC BY-NC 3.0 IGO terms (https://www.cosmos.esa.int/web/gaia-users/license), not CC BY 4.0.
 
 ExoFOP's rows in the vetting records' `literature.json` (TOIs, CTOIs, planet parameters, confirmed planets and imaging
 rows) and `claims.json` (the TOI and CTOI rows decision 0042 sorted), and the same rows where `dossier.md` shows them,
@@ -274,10 +274,11 @@ neighbour table in `checks.json` and `checks-with-suspect.json` (`neighbours`), 
 `triceratops.json` (`hosts`, `ruwe`), and the Gaia DR3 columns of the star's row in both checks files
 (`dr3_source_id`, `angular_distance`, `ruwe`, `logg_gspphot`, `mass_flame`, `radius_flame`, `logg_flame`), the
 possible hosts drawn in `plots/centroids.png` and `pixels.png`, and the same values where `dossier.md` shows them.
-The Gaia DR2 and DR3 values the review (`review.json`) quotes, such as radial velocities and their scatter
-(`rv_amplitude_robust`, `rv_chisq_pvalue`), astrometric noise (`astrometric_excess_noise`, `ipd_frac_multi_peak`)
-and non-single-star flags, are Gaia data too, and so are the same text in `dossier.md` and the Gaia
-values in the outputs in `review-scripts.tar.gz`.
+The Gaia DR2 and DR3 values the review (`review.json`), the call (`call.toml`) or a note beside the review
+(`review-notes.toml`) quotes, such as radial velocities and their scatter (`rv_amplitude_robust`,
+`rv_chisq_pvalue`), astrometric noise (`astrometric_excess_noise`, `ipd_frac_multi_peak`) and non-single-star flags,
+are Gaia data too, and so are the same text in `dossier.md` and the Gaia values in the outputs in
+`review-scripts.tar.gz`.
 
 ### Versions
 

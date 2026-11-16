@@ -1752,6 +1752,20 @@ def test_a_deposit_after_its_first_sector_is_refused(tmp_path, monkeypatch, no_p
             paper(repo)
 
 
+def test_paper_names_a_null_prereg_number(tmp_path, monkeypatch, no_pdf):
+    _, repo = published(tmp_path, monkeypatch)
+    record = repo / "results" / "vetting" / NAME
+    deposited(repo, record, "2026-12-21")
+    assert "The 412 cadences in the cores" in " ".join(paper(repo).split())
+    # jsonable writes a NaN as null; the cadence count is n, the expected significance expected_snr.
+    for field in ("sigma", "expected_snr", "n"):
+        (record / "prereg.json").write_text(json.dumps({**PREREG, field: None}))
+        with pytest.raises(
+            SystemExit, match=f"no value for prereg.json {field}, which the paper prints"
+        ):
+            paper(repo)
+
+
 def test_the_paper_says_how_the_signal_was_found(tmp_path, monkeypatch, no_pdf):
     _, repo = published(tmp_path, monkeypatch)
     text = paper(repo)

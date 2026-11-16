@@ -1,6 +1,8 @@
 import datetime as dt
 import json
 import re
+import shutil
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -9,7 +11,7 @@ import pytest
 import test_vetting as tv
 
 from tess_hunt import claims, prereg
-from tess_hunt.catalogs import KNOWN_COLUMNS
+from tess_hunt.catalogs import KNOWN_COLUMNS, snapshot_inputs
 from tess_hunt.claims import Claim
 from tess_hunt.cli import main
 from tess_hunt.config import load_criteria
@@ -266,6 +268,16 @@ def test_an_exofop_read_that_failed_excepts_nothing():
             "reason": "ExoFOP's record was not read (status error)",
         }
     ]
+
+
+def test_sort_rows_refuses_rows_for_another_star():
+    # The star's ExoFOP record lists the neighbour's TOI too, so sorting both stars' rows would except it.
+    rows = known(row("TOI", "TOI-7001.01"), row("TOI", "TOI-7002.01", tic=2))
+    record = exofop([toi("TOI 7001.01"), toi("TOI 7002.01")])
+    with pytest.raises(ValueError, match="TIC 1, 2"):
+        claims.sort_rows(rows[rows["tic"].isin([1, 2])], record, CLAIM)
+    excepted, kept = claims.sort_rows(rows[rows["tic"] == 1], record, CLAIM)
+    assert [r["name"] for r in excepted] == ["TOI-7001.01"] and kept == []
 
 
 def write_snapshot(path: Path, *rows: dict) -> Path:
@@ -590,6 +602,70 @@ def test_a_production_run_refuses_an_uncommitted_claims_file(tmp_path, monkeypat
     monkeypatch.setattr(prereg, "_uncommitted", lambda path: path.resolve() == committed.resolve())
     with pytest.raises(SystemExit, match="results/claims.toml has changes that are not committed"):
         main(production(argv, vetting_run, literature_run))
+    assert claims_runs(tmp_path) == []
+
+
+def test_claims_production_refuses_an_uncommitted_claims_file(tmp_path, monkeypatch):
+    argv, vetting_run, literature_run, _ = runs(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    committed = repo / claims.CLAIMS
+    committed.parent.mkdir(parents=True)
+    committed.write_text((tmp_path / "claims.toml").read_text())
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    git("init", "-b", "main")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    git("add", claims.CLAIMS)
+    git("commit", "-m", "claims")
+    assert not prereg._uncommitted(committed)
+    committed.write_text(committed.read_text() + "# edited\n")
+    monkeypatch.setattr(claims, "repo_root", lambda: repo)
+    # Without --claims a run reads the committed file.
+    at = argv.index("--claims")
+    del argv[at : at + 2]
+    with pytest.raises(SystemExit, match="results/claims.toml has changes that are not committed"):
+        main(production(argv, vetting_run, literature_run))
+    assert claims_runs(tmp_path) == []
+
+
+def test_claims_refuses_other_search_criteria(tmp_path, monkeypatch):
+    argv, *_ = runs(tmp_path, monkeypatch)
+    other = tmp_path / "search-v2.toml"
+    other.write_text(SEARCH.path.read_text() + "\n# edited\n")
+    argv[argv.index("--criteria-search") + 1] = str(other)
+    with pytest.raises(
+        SystemExit, match="--criteria-search search-v2.toml is not the criteria/search-v2.toml"
+    ):
+        main(argv)
+    assert claims_runs(tmp_path) == []
+
+
+def test_claims_refuses_an_empty_literature_summary_before_a_run_starts(tmp_path, monkeypatch):
+    argv, vetting_run, literature_run, _ = runs(tmp_path, monkeypatch)
+    edit(literature_run, lambda p: p.update(summary={"signals": {}}))
+    # Every signal passed its checks, so with no names the vetting run's whole list would be sorted.
+    for name in SIGNALS:
+        path = vetting_run / "signals" / name / "checks.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "checks": []}))
+    with pytest.raises(SystemExit, match=f"literature run {LITERATURE_RUN} records no signal"):
+        main(argv)
+    assert {p.name for p in (tmp_path / "data" / "runs").iterdir()} == {
+        VETTING_RUN,
+        LITERATURE_RUN,
+    }
+
+
+def test_claims_says_the_snapshot_directory_is_missing(tmp_path, monkeypatch):
+    argv, _, _, snapshot = runs(tmp_path, monkeypatch)
+    shutil.rmtree(snapshot)
+    with pytest.raises(SystemExit, match=f"snapshot directory .*{SNAPSHOT} is missing") as refused:
+        main(argv)
+    # Not a mismatch on a file of a snapshot that isn't there.
+    for path in snapshot_inputs(snapshot).values():
+        assert path.name not in str(refused.value)
     assert claims_runs(tmp_path) == []
 
 
