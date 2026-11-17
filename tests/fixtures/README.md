@@ -12,3 +12,8 @@ bucket on AWS (`s3://stpubdata`).
 synthetic light curves of `test_holdout.py` and `test_vet.py` (vet's fit stopped before sampling), written by the code
 as it stood before M4 lifted vet's light-curve preparation and the held-out judgement out of their functions. The
 tests compare to them, so a change to either output fails.
+
+`m6-longsearch/bls-injections.csv` holds `benchmark.injection_job`'s rows for two injections into a synthetic star
+with the `bls30` and `bls10` engines (`test_benchmark.py`'s `test_bls_engines_unchanged`), written by the code at
+4088f38, before M6 taught the benchmark slice B's `dips` engine. The run time and the light curve's sha256 are left
+out: neither is reproducible.

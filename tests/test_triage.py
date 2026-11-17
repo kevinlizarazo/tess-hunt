@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 from synthetic import make_lc, make_transit_lc, write_catalog_snapshot
 
-from tess_hunt import triage
+from tess_hunt import longsearch, triage
 from tess_hunt.catalogs import KNOWN_COLUMNS, snapshot_inputs
 from tess_hunt.checks import failed, inconclusive, passed
 from tess_hunt.cli import main
@@ -816,3 +816,20 @@ def test_triage_publish_refuses_a_changed_threshold_another_stage_or_missing_out
     with pytest.raises(SystemExit, match=message):
         publish(tmp_path, monkeypatch, run_id)
     assert not (tmp_path / "repo" / "results" / "triage" / run_id).exists()
+
+
+def test_triage_refuses_a_longsearch_run_under_slice_a_threshold(tmp_path, monkeypatch):
+    argv, _ = setup(tmp_path, monkeypatch)
+    b1 = load_criteria(ROOT / "criteria" / "search-b1.toml")
+    edit_json(
+        tmp_path / "data" / "runs" / "s1" / "provenance.json",
+        lambda p: p.update(
+            stage="longsearch",
+            criteria=[{"file": "criteria/search-b1.toml", "sha256": b1.sha256}],
+            search_code_sha256=longsearch.code_sha256(ROOT),
+        ),
+    )
+    # The run reproduces under its own stage's code, and its threshold is slice A's.
+    with pytest.raises(SystemExit, match="ran other criteria .* ran other code than the null"):
+        main(argv)
+    assert no_triage_run(tmp_path)

@@ -45,11 +45,15 @@ def draw(
     rp_range: tuple[float, float],
     min_transits: int,
     tries: int = 100,
+    log_period: bool = False,
 ) -> Injection | None:
-    """P uniform, Rp log-uniform, b uniform in [0, 1], epoch uniform in phase; redrawn until
-    min_transits transits fall on data. None if no draw manages it."""
+    """P uniform (log-uniform with log_period), Rp log-uniform, b uniform in [0, 1], epoch uniform in
+    phase; redrawn until min_transits transits fall on data. None if no draw manages it."""
     for _ in range(tries):
-        period = float(rng.uniform(*period_range))
+        if log_period:
+            period = float(np.exp(rng.uniform(np.log(period_range[0]), np.log(period_range[1]))))
+        else:
+            period = float(rng.uniform(*period_range))
         rp = float(np.exp(rng.uniform(np.log(rp_range[0]), np.log(rp_range[1]))))
         b = float(rng.uniform(0.0, 1.0))
         t0 = float(time.min() + rng.uniform(0.0, period))

@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from tess_hunt import longsearch  # noqa: E402
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs  # noqa: E402
 from tess_hunt.config import lc_dir, load_criteria  # noqa: E402
 from tess_hunt.detrend import detrend  # noqa: E402
@@ -37,6 +38,7 @@ from tess_hunt.transit import light_curve  # noqa: E402
 ENGINES = {
     "bls30": {"engine": "bls", "bin_minutes": 30.0},
     "bls10": {"engine": "bls", "bin_minutes": 10.0},
+    "dips": {"engine": "dips", "bin_minutes": 30.0},
 }
 PERIOD_EDGES = [1, 2, 4, 8, 16, 40]
 RADIUS_EDGES = [0.5, 1, 2, 4, 8, 16]
@@ -75,7 +77,8 @@ def plant(
 
 
 def injection_job(job: tuple) -> list[dict]:
-    star, lc_path, known_ephs, crit, engines, per_star, seed, replay, level = job
+    # The dips engine's job ends with the artefact bins it drops dips in (longsearch.search_injected).
+    star, lc_path, known_ephs, crit, engines, per_star, seed, replay, level, *artefacts = job
     # Seeded per star, so two runs inject the same planets into a star whatever its place in the list.
     rng = np.random.default_rng([seed, int(star["tic"])])
     bench, search = crit["benchmark"], crit["search"]
@@ -114,6 +117,8 @@ def injection_job(job: tuple) -> list[dict]:
                 (search["period_min_days"], search["period_max_days"]),
                 (bench["inject_rp_min_rearth"], bench["inject_rp_max_rearth"]),
                 search["min_transits"],
+                # search-v2 predates the key; its periods are drawn uniform.
+                log_period=bench.get("inject_period_log", False),
             )
         )
         if inj is None:
@@ -135,19 +140,27 @@ def injection_job(job: tuple) -> list[dict]:
             scored = []
             for name in engines:
                 started = time.perf_counter()
-                result = search_star(flat, rstar, mstar, {**search, **ENGINES[name]}, rho)
+                cfg = {**search, **ENGINES[name]}
+                if cfg["engine"] == "dips":
+                    status, signals, diagnostics = longsearch.search_injected(
+                        flat, rho, cfg, artefacts[0]
+                    )
+                else:
+                    result = search_star(flat, rstar, mstar, cfg, rho)
+                    # As in the search, too few bins or a non-finite top SDE take the
+                    # injection out of the sample.
+                    status = _search_status(result, search["min_points"])
+                    signals, diagnostics = result.signals, result.diagnostics()
                 scored.append(
                     {
                         **base,
-                        # As in the search, too few bins or a non-finite top SDE take the
-                        # injection out of the sample.
-                        "status": _search_status(result, search["min_points"]),
+                        "status": status,
                         "engine": name,
                         "runtime_s": time.perf_counter() - started,
                         **{f"inj_{key}": value for key, value in asdict(inj).items()},
                         "expected_snr": expected_snr,
-                        **classify(inj.ephemeris(), result.signals, crit["match"], level),
-                        **result.diagnostics(),
+                        **classify(inj.ephemeris(), signals, crit["match"], level),
+                        **diagnostics,
                     }
                 )
             rows += scored
@@ -306,6 +319,11 @@ def add_parser(sub) -> None:
         help="threshold.json: classify and stop at the production threshold",
     )
     i.add_argument("--sample", type=int, default=0, help="draw this many stars at random")
+    i.add_argument(
+        "--artefacts-from",
+        type=Path,
+        help="the dips engine's longsearch run: dips in its artefact bins are dropped",
+    )
     i.set_defaults(func=cmd_inject)
     for mode in (k, i):
         mode.add_argument("--criteria", type=Path, default=Path("criteria/search-v2.toml"))
@@ -444,13 +462,25 @@ def cmd_inject(args) -> int:
         # As the production search does (spec 5.6): production is judged at the null's threshold.
         raise SystemExit("a production injection run needs --threshold")
     search = dict(criteria["search"])
+    if any(ENGINES[e]["engine"] != search["engine"] for e in engines):
+        raise SystemExit(
+            f"--engines {args.engines}: each must run the engine {args.criteria.name} sets "
+            f"({search['engine']})"
+        )
+    dips = search["engine"] == "dips"
+    if dips != bool(args.artefacts_from):
+        # The dips engine drops the dips in a run's artefact bins, as the production search does.
+        raise SystemExit("--artefacts-from goes with the dips engine, and the dips engine needs it")
     level = criteria["benchmark"]["provisional_sde"]
     if args.threshold:
         threshold = read_threshold(args.threshold)
+        code = longsearch.code_sha256 if dips else search_code_sha256
         hashes = (threshold["search_criteria_sha256"], threshold["search_code_sha256"])
-        if hashes != (criteria.sha256, search_code_sha256(repo_root())):
+        if hashes != (criteria.sha256, code(repo_root())):
             raise SystemExit(f"{args.threshold} belongs to other search criteria or code")
         search["continue_sde"] = level = float(threshold["threshold"])
+    rule = criteria["artefacts"] if dips else None
+    artefacts = longsearch.read_artefacts(args.artefacts_from, rule) if dips else None
     run = start_run("benchmark-inject", [criteria], args.production, sys.argv)
     if args.threshold:
         run.record_input("threshold", args.threshold)
@@ -470,6 +500,9 @@ def cmd_inject(args) -> int:
         run.record_input(name, path)
     if args.manifest:
         run.record_input("fetch_manifest", args.manifest)
+    if dips:
+        run.record_input("artefacts", args.artefacts_from / "artefacts.parquet")
+        run.record("artefacts", {**rule, "run_id": args.artefacts_from.resolve().name})
     known = load_known(args.catalogs)
     fallback = criteria["detrend"]["fallback_duration_days"]
     mask_sources = tuple(criteria["detrend"]["mask_sources"])
@@ -494,6 +527,17 @@ def cmd_inject(args) -> int:
         picks = np.random.default_rng(args.seed).choice(len(stars), size=args.sample, replace=False)
         stars = [stars[i] for i in sorted(picks)]
     crit = {**criteria.values, "search": search}
+    extra: dict[int, list[dict]] = {}
+    if dips:
+        window = rule["artefact_window_days"]
+        flagged = longsearch.flagged_bins(artefacts, window)
+        placed = longsearch.cameras(stars)
+        extra = {
+            int(s["tic"]): [
+                {"flagged": flagged, "cameras": placed.get(int(s["tic"]), {}), "window": window}
+            ]
+            for s in stars
+        }
     jobs = [
         (
             s,
@@ -505,6 +549,7 @@ def cmd_inject(args) -> int:
             args.seed,
             replays.get(int(s["tic"])),
             level,
+            *extra.get(int(s["tic"]), []),
         )
         for s in stars
     ]

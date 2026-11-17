@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 from synthetic import make_lc, write_catalog_snapshot
 
+from tess_hunt import longsearch
 from tess_hunt import threshold as threshold_module
 from tess_hunt.catalogs import KNOWN_COLUMNS, load_known, snapshot_inputs
 from tess_hunt.checks import inconclusive
@@ -24,6 +25,7 @@ from tess_hunt.threshold import (
     all_thresholds,
     check_leo_code,
     check_null_light_curves,
+    check_reproducible,
     check_search,
     compute_threshold,
     exclude_known,
@@ -837,3 +839,63 @@ def test_threshold_cli_counts_ok_sample_hosts_and_checks_only_candidates_light_c
     )
     dropped = pd.read_csv(run / "null_dropped.csv")
     assert dropped[["tic", "reason", "detail"]].values.tolist() == [[6, "host", "candidate"]]
+
+
+def test_threshold_ties_a_longsearch_null_to_its_own_code(tmp_path, monkeypatch):
+    b1 = load_criteria(ROOT / "criteria" / "search-b1.toml")
+    code = longsearch.code_sha256(ROOT)
+    threshold = threshold_json(criteria_sha=b1.sha256, code_sha=code)
+    production = provenance(criteria_sha=b1.sha256, code_sha=code)
+    assert check_search(production, threshold, [threshold]) == []
+    slice_a = provenance(criteria_sha=SEARCH.sha256, code_sha=search_code_sha256(ROOT))
+    problems = check_search(slice_a, threshold, [threshold])
+    assert any("criteria" in p for p in problems) and any("code" in p for p in problems)
+    # A run's code is checked against this checkout's hash of its own stage's code.
+    monkeypatch.chdir(ROOT)
+    targets = tmp_path / "targets.parquet"
+    pd.DataFrame({**SUN, "tic": [5]}).to_parquet(targets)
+    null = {
+        "stage": "longsearch",
+        "scramble": 1,
+        "inputs": {"targets": {"sha256": sha256_file(targets)}},
+        "criteria": [{"file": "criteria/search-b1.toml", "sha256": b1.sha256}],
+        "search_code_sha256": code,
+    }
+    assert check_reproducible(null, targets, "null").sha256 == b1.sha256
+    with pytest.raises(SystemExit, match="search code changed"):
+        check_reproducible({**null, "stage": "search"}, targets, "null")
+
+
+def test_threshold_judges_a_longsearch_null_on_the_light_curve_it_searched(tmp_path, monkeypatch):
+    b1 = load_criteria(ROOT / "criteria" / "search-b1.toml")
+    code = longsearch.code_sha256(ROOT)
+    stage = {"file": "criteria/search-b1.toml", "sha256": b1.sha256}
+    argv = null_provenance(
+        tmp_path,
+        monkeypatch,
+        lambda p: p.update(stage="longsearch", criteria=[stage], search_code_sha256=code),
+    )
+    lc = save_star(tmp_path, monkeypatch, 5, sectors=(1, 3, 5), noise_ppm=300.0, seed=5)
+    # A null group as longsearch writes it, its dips' times and sectors in list columns.
+    signal = {
+        **{"tic": 5, "rank": 1, "period": 61.2, "t0": 1330.0, "duration": 0.25, "depth": 2e-3},
+        **{"depth_snr": 20.0, "sde": 15.0, "n_transits": 3, "engine": "dips-v1", "control": False},
+        **{"dip_t": [1330.0, 1391.2, 1452.4], "dip_sectors": [1, 3, 5], "aliases": [122.4]},
+    }
+    pd.DataFrame([signal]).to_parquet(tmp_path / "null" / "signals.parquet")
+    sha = sha256_file(tmp_path / "data" / "lc" / "5.npz")
+    star = {"tic": 5, "control": False, "status": "ok", "lc_sha256": sha}
+    pd.DataFrame([star]).to_parquet(tmp_path / "null" / "stars.parquet")
+    calls = []
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    assert main(argv) == 0
+    result = json.loads((only_run(tmp_path, "threshold") / "threshold.json").read_text())
+    assert result["threshold"] == 15.0 and result["search_code_sha256"] == code
+    assert result["top"][0]["dip_t"] == signal["dip_t"]
+    scrambled, exclude, _ = longsearch.search_input(lc, [], b1.values, 1)
+    (call,) = calls
+    np.testing.assert_array_equal(call["lc"].time, scrambled.time)
+    np.testing.assert_array_equal(call["lc"].flux, scrambled.flux)
+    np.testing.assert_array_equal(call["exclude"], exclude)
+    assert call["crit_detrend"] == b1["detrend"]

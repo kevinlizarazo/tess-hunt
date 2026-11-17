@@ -206,3 +206,20 @@ def relaxed_criteria(tmp_path: Path) -> Path:
     path = tmp_path / "search.toml"
     path.write_text(text)
     return path
+
+
+def relaxed_b1(tmp_path: Path, *changes: tuple[str, str]) -> Path:
+    """search-b1.toml with sample A's coverage rule relaxed so a two-sector synthetic star with a
+    sector from 1 to 5 counts, and each (old, new) of `changes` made."""
+    text = (ROOT / "criteria" / "search-b1.toml").read_text()
+    for old, new in (
+        ("min_sectors = 4", "min_sectors = 2"),
+        ("recent_sector_min = 97", "recent_sector_min = 1"),
+        ("recent_sector_max = 107", "recent_sector_max = 5"),
+        *changes,
+    ):
+        assert old in text
+        text = text.replace(old, new)
+    path = tmp_path / f"search-b1-{len(list(tmp_path.glob('search-b1-*.toml')))}.toml"
+    path.write_text(text)
+    return path

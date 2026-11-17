@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from tess_hunt import longsearch
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs
 from tess_hunt.config import Criteria, lc_dir, load_criteria
 from tess_hunt.detrend import detrend
@@ -250,6 +251,14 @@ def check_mask_snapshot(provenance: dict, snapshot: Path, masked_by: str) -> Non
             )
 
 
+def search_code_now(provenance: dict) -> str:
+    """This checkout's hash of the code the run behind `provenance` searched with: slice B's for a
+    longsearch run, slice A's otherwise."""
+    if provenance.get("stage") == "longsearch":
+        return longsearch.code_sha256(repo_root())
+    return search_code_sha256(repo_root())
+
+
 def check_reproducible(provenance: dict, targets: Path, ran: str) -> Criteria:
     """Refuse a --targets, search criteria file or search code other than the ones the run behind
     `provenance` used, and return its search criteria. Search code runs again on that run's light curves
@@ -261,7 +270,7 @@ def check_reproducible(provenance: dict, targets: Path, ran: str) -> Criteria:
     crit_search = load_criteria(Path(provenance["criteria"][0]["file"]))
     if crit_search.sha256 != provenance["criteria"][0]["sha256"]:
         raise SystemExit(f"the search criteria file changed since the {ran} ran")
-    if search_code_sha256(repo_root()) != provenance.get("search_code_sha256"):
+    if search_code_now(provenance) != provenance.get("search_code_sha256"):
         raise SystemExit(f"the search code changed since the {ran} ran")
     return crit_search
 

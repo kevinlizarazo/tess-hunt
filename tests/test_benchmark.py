@@ -6,8 +6,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from synthetic import make_lc, relaxed_criteria, write_catalog_snapshot
+from scipy.stats import kstest
+from synthetic import make_lc, relaxed_b1, relaxed_criteria, write_catalog_snapshot
 
+from tess_hunt import longsearch
 from tess_hunt.benchmark import (
     SNR_EDGES,
     completeness,
@@ -18,7 +20,8 @@ from tess_hunt.benchmark import (
 )
 from tess_hunt.cli import main
 from tess_hunt.config import load_criteria
-from tess_hunt.ephemeris import Ephemeris
+from tess_hunt.ephemeris import Ephemeris, transit_times_in_data
+from tess_hunt.inject import draw
 from tess_hunt.provenance import sha256_file
 from tess_hunt.recovery import classify
 from tess_hunt.search import Signal, search_code_sha256
@@ -610,3 +613,133 @@ def test_inject_masks_only_the_mask_sources(source, kind, status, tmp_path, monk
     # Given after inject_cli's own snapshot, so it wins.
     rows, _, _ = inject_cli(tmp_path, monkeypatch, "--catalogs", str(snap), tics=(1,))
     assert list(rows["status"]) == [status]
+
+
+FIXTURE = ROOT / "tests" / "fixtures" / "m6-longsearch" / "bls-injections.csv"
+NO_ARTEFACTS = {"flagged": {}, "cameras": {}, "window": 0.3}
+CAMERA = 2
+# A single dip in sector 1, at the centre of a 0.3 d bin.
+DIP_TIME = 1342.05
+
+
+def test_bls_engines_unchanged(tmp_path):
+    path = tmp_path / "1.npz"
+    make_lc(sectors=(1, 2, 3), noise_ppm=300.0, seed=3).save(path)
+    crit = load_criteria(relaxed_criteria(tmp_path)).values
+    before = pd.read_csv(FIXTURE, float_precision="round_trip")
+    replay = before[before["engine"] == "bls30"].to_dict("records")
+    engines = ["bls30", "bls10"]
+    for planets in (None, replay):
+        rows = injection_job((SUN, path, [], crit, engines, 2, 11, planets, LEVEL))
+        after = pd.DataFrame(rows).drop(columns=["runtime_s", "lc_sha256"])
+        pd.testing.assert_frame_equal(after, before, check_exact=True)
+
+
+def long_star(path, seed=3):
+    """Eight sectors in a row: three transits of 40 to 110 d fall on data."""
+    lc = make_lc(sectors=range(1, 9), noise_ppm=300.0, seed=seed)
+    lc.flux[np.abs(lc.time - DIP_TIME) < 0.125] -= 2000e-6
+    lc.save(path)
+    return lc
+
+
+def test_dips_engine_injects_log_uniform_periods_with_three_transits(tmp_path):
+    # Two thousand days without a gap, so no draw is redrawn for want of transits.
+    time = np.arange(1325.0, 3325.0, 0.02)
+    rng = np.random.default_rng(5)
+    periods = np.array(
+        [
+            draw(rng, time, 1.0, 1.0, (40.0, 300.0), (0.5, 16.0), 3, log_period=True).period
+            for _ in range(400)
+        ]
+    )
+    assert periods.min() >= 40.0 and periods.max() <= 300.0
+    span = np.log(300.0) - np.log(40.0)
+    assert kstest(np.log(periods), "uniform", args=(np.log(40.0), span)).pvalue > 0.01
+    # Uniform periods would put the median near 170 d; log-uniform ones put it near 110 d.
+    assert 90.0 < np.median(periods) < 130.0
+    path = tmp_path / "1.npz"
+    lc = long_star(path)
+    crit = load_criteria(relaxed_b1(tmp_path)).values
+    large = {"inject_rp_min_rearth": 8.0, "inject_rp_max_rearth": 10.0}
+    crit = {**crit, "benchmark": {**crit["benchmark"], **large}}
+    # Seed 13 draws two planets whose transits all fall clear of the sector edges. Seed 11 draws one
+    # whose first transit sits in the gap between sectors 1 and 2: on data by the draw's count, but
+    # the search sees two whole transits.
+    rows = injection_job((SUN, path, [], crit, ["dips"], 2, 13, None, LEVEL, NO_ARTEFACTS))
+    assert [(r["status"], r["engine"]) for r in rows] == [("ok", "dips")] * 2
+    for r in rows:
+        assert 40.0 <= r["inj_period"] <= 300.0
+        truth = Ephemeris(r["inj_period"], r["inj_t0"], r["inj_duration"])
+        assert len(transit_times_in_data(lc.time, truth)) >= 3
+        assert r["recovered"] and r["n_bins"] > 0 and r["n_dips"] >= 3
+
+
+def artefacts_run(tmp_path, window=0.3) -> Path:
+    """A finished longsearch run whose one flagged bin holds the long star's single dip."""
+    run = tmp_path / "artefacts-run"
+    run.mkdir()
+    rule = {"artefact_window_days": window, "artefact_p": 1e-4, "run_id": run.name}
+    provenance = {"stage": "longsearch", "ended_at": "2026-11-17T00:00:00+00:00", "artefacts": rule}
+    (run / "provenance.json").write_text(json.dumps(provenance))
+    t_bin = np.floor(DIP_TIME / 0.3) * 0.3
+    row = {"sector": 1, "camera": CAMERA, "t_bin": t_bin, "n_stars": 12, "expected": 0.5, "p": 1e-9}
+    pd.DataFrame([row], columns=longsearch.ARTEFACT_COLUMNS).to_parquet(run / "artefacts.parquet")
+    return run
+
+
+def dips_inject(tmp_path, monkeypatch, *extra):
+    data = tmp_path / "data"
+    monkeypatch.setenv("TESS_HUNT_DATA", str(data))
+    long_star(data / "lc" / "1.npz")
+    targets = tmp_path / "targets.parquet"
+    pd.DataFrame([{**SUN, "ra": 30.0, "dec": -40.0}]).to_parquet(targets)
+    snap = write_catalog_snapshot(tmp_path / "snap")
+    monkeypatch.setattr(
+        longsearch,
+        "cameras",
+        lambda stars: {int(s["tic"]): dict.fromkeys(range(1, 9), CAMERA) for s in stars},
+    )
+    monkeypatch.chdir(ROOT)
+    argv = ["benchmark", "inject", "--targets", str(targets), "--catalogs", str(snap)]
+    argv += ["--per-star", "1", "--workers", "1", "--criteria", str(relaxed_b1(tmp_path))]
+    return main([*argv, *extra])
+
+
+def test_inject_runs_the_dips_engine_on_another_runs_artefacts(tmp_path, monkeypatch):
+    source = artefacts_run(tmp_path)
+    assert (
+        dips_inject(tmp_path, monkeypatch, "--engines", "dips", "--artefacts-from", str(source))
+        == 0
+    )
+    run = sorted((tmp_path / "data" / "runs").iterdir())[-1]
+    (row,) = pd.read_csv(run / "injections.csv").to_dict("records")
+    assert (row["status"], row["engine"]) == ("ok", "dips")
+    # The star's single dip sits in the other run's flagged bin, on the camera looked up for it.
+    assert row["n_dropped"] == 1
+    provenance = json.loads((run / "provenance.json").read_text())
+    assert provenance["inputs"]["artefacts"]["sha256"] == sha256_file(source / "artefacts.parquet")
+    assert provenance["artefacts"]["run_id"] == source.name
+
+
+def test_the_dips_engine_needs_slice_b_criteria_and_artefact_bins(tmp_path, monkeypatch):
+    source = artefacts_run(tmp_path)
+    with pytest.raises(SystemExit, match="--artefacts-from"):
+        dips_inject(tmp_path, monkeypatch, "--engines", "dips")
+    with pytest.raises(SystemExit, match="engine"):
+        dips_inject(tmp_path, monkeypatch, "--engines", "bls30", "--artefacts-from", str(source))
+    with pytest.raises(SystemExit, match="engine"):
+        dips_inject(
+            tmp_path, monkeypatch, "--engines", "dips,bls30", "--artefacts-from", str(source)
+        )
+    threshold = tmp_path / "threshold.json"
+    hashes = {
+        "search_criteria_sha256": load_criteria(relaxed_b1(tmp_path)).sha256,
+        "search_code_sha256": search_code_sha256(ROOT),
+    }
+    threshold.write_text(json.dumps({"threshold": 12.0, **hashes}))
+    extra = ["--engines", "dips", "--artefacts-from", str(source), "--threshold", str(threshold)]
+    with pytest.raises(SystemExit, match="other search criteria or code"):
+        dips_inject(tmp_path, monkeypatch, *extra)
+    # Refused before start_run: no run directory is left behind.
+    assert not (tmp_path / "data" / "runs").exists()
