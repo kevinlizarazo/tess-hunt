@@ -866,29 +866,45 @@ def test_threshold_ties_a_longsearch_null_to_its_own_code(tmp_path, monkeypatch)
         check_reproducible({**null, "stage": "search"}, targets, "null")
 
 
-def test_threshold_judges_a_longsearch_null_on_the_light_curve_it_searched(tmp_path, monkeypatch):
-    b1 = load_criteria(ROOT / "criteria" / "search-b1.toml")
+B1 = load_criteria(ROOT / "criteria" / "search-b1.toml")
+
+
+def longsearch_null(tmp_path, monkeypatch, group, artefacts, cameras, **lc):
+    """A finished longsearch null of star 5 (light curve `lc`) whose one group is `group`, with the
+    artefact bins `artefacts` and tess-point's `cameras` for the star; the threshold command line."""
+    stage = {"file": "criteria/search-b1.toml", "sha256": B1.sha256}
     code = longsearch.code_sha256(ROOT)
-    stage = {"file": "criteria/search-b1.toml", "sha256": b1.sha256}
     argv = null_provenance(
         tmp_path,
         monkeypatch,
         lambda p: p.update(stage="longsearch", criteria=[stage], search_code_sha256=code),
     )
-    lc = save_star(tmp_path, monkeypatch, 5, sectors=(1, 3, 5), noise_ppm=300.0, seed=5)
+    save_star(tmp_path, monkeypatch, 5, **lc)
     # A null group as longsearch writes it, its dips' times and sectors in list columns.
-    signal = {
-        **{"tic": 5, "rank": 1, "period": 61.2, "t0": 1330.0, "duration": 0.25, "depth": 2e-3},
-        **{"depth_snr": 20.0, "sde": 15.0, "n_transits": 3, "engine": "dips-v1", "control": False},
-        **{"dip_t": [1330.0, 1391.2, 1452.4], "dip_sectors": [1, 3, 5], "aliases": [122.4]},
-    }
-    pd.DataFrame([signal]).to_parquet(tmp_path / "null" / "signals.parquet")
+    base = {"tic": 5, "rank": 1, "depth": 2e-3, "depth_snr": 20.0, "sde": 15.0, "n_transits": 3}
+    row = {**base, "engine": "dips-v1", "control": False, **group}
+    pd.DataFrame([row]).to_parquet(tmp_path / "null" / "signals.parquet")
     sha = sha256_file(tmp_path / "data" / "lc" / "5.npz")
     star = {"tic": 5, "control": False, "status": "ok", "lc_sha256": sha}
     pd.DataFrame([star]).to_parquet(tmp_path / "null" / "stars.parquet")
+    table = pd.DataFrame(artefacts, columns=longsearch.ARTEFACT_COLUMNS)
+    table.to_parquet(tmp_path / "null" / "artefacts.parquet")
+    monkeypatch.setattr(
+        longsearch, "cameras", lambda stars: {int(s["tic"]): cameras for s in stars}
+    )
+    return argv
+
+
+def test_threshold_judges_a_longsearch_null_on_the_light_curve_it_searched(tmp_path, monkeypatch):
+    b1, code = B1, longsearch.code_sha256(ROOT)
+    signal = {
+        **{"period": 61.2, "t0": 1330.0, "duration": 0.25},
+        **{"dip_t": [1330.0, 1391.2, 1452.4], "dip_sectors": [1, 3, 5], "aliases": [122.4]},
+    }
+    noise = dict(sectors=(1, 3, 5), noise_ppm=300.0, seed=5)
+    argv = longsearch_null(tmp_path, monkeypatch, signal, [], {}, **noise)
+    lc = make_lc(tic=5, **noise)
     artefacts = tmp_path / "null" / "artefacts.parquet"
-    pd.DataFrame(columns=longsearch.ARTEFACT_COLUMNS).to_parquet(artefacts)
-    monkeypatch.setattr(longsearch, "cameras", lambda stars: {int(s["tic"]): {} for s in stars})
     calls = []
     passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
     monkeypatch.setattr(threshold_module, "leo_flux", passing)
@@ -933,3 +949,35 @@ def test_a_slice_b_null_group_made_of_the_stars_own_transits_traces_back_to_them
     dropped = {"flagged": flagged, "cameras": dict.fromkeys((1, 19, 42), 2), "window": 0.3}
     out = own_transits(lc, SUN, [], b1, 1, eph, dropped)
     assert out["built"] is False and out["reason"] == "the unscrambled search found no signal"
+
+
+@pytest.mark.parametrize("flagged", [False, True])
+def test_threshold_traces_a_longsearch_null_with_its_artefact_bins(tmp_path, monkeypatch, flagged):
+    planet = dict(
+        sectors=(1, 19, 42), noise_ppm=300.0, signals=[(70.0, 1330.0, 0.25, 1.5e-3)], seed=1
+    )
+    scrambled, _, order = longsearch.search_input(make_lc(tic=5, **planet), [], B1.values, 1)
+    # The null group sits on the planet's first transit, which seed 1 moves 493 d.
+    first = in_transit(make_lc(tic=5, **planet).time[order], Ephemeris(1e4, 1330.0, 0.25))
+    moved = float(scrambled.time[first].mean())
+    assert abs(moved - 1330.0) > 1.0
+    group = {"period": 1e4, "t0": moved, "duration": 0.25}
+    group |= {"dip_t": [moved], "dip_sectors": [1], "aliases": []}
+    # One first-grid bin over that transit's real time, on the star's camera in sector 1.
+    window = B1["artefacts"]["artefact_window_days"]
+    row = {"grid": 0, "sector": 1, "camera": 2, "t_bin": math.floor(1330.0 / window) * window}
+    row |= {"n_stars": 12, "expected": 0.5, "p": 1e-9}
+    cameras = dict.fromkeys((1, 19, 42), 2)
+    argv = longsearch_null(
+        tmp_path, monkeypatch, group, [row] if flagged else [], cameras, **planet
+    )
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"))
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    assert main(argv) == 0
+    result = json.loads((only_run(tmp_path, "threshold") / "threshold.json").read_text())
+    own = result["threshold_row"]["own_transits"]
+    if flagged:
+        # The bin drops the first transit's dip: two transits are left, which make no group.
+        assert own["built"] is False and own["reason"] == "the unscrambled search found no signal"
+    else:
+        assert own["built"] is True and own["overlap"] == 1.0 and abs(own["period"] - 70.0) < 0.1

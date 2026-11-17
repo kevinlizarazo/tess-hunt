@@ -734,6 +734,8 @@ def test_inject_runs_the_dips_engine_on_another_runs_artefacts(tmp_path, monkeyp
     edges = pd.IntervalIndex.from_breaks(DIPS_PERIOD_EDGES, closed="left")
     assert set(cells["period_bin"]) == {str(i) for i in edges} and cells["count"].sum() == 1
     assert (run / "completeness_dips.png").exists()
+    summary = (run / "summary.md").read_text()
+    assert "combined depth over the red-noise error" in summary and "SDE" not in summary
 
 
 def test_the_dips_engine_needs_slice_b_criteria_and_artefact_bins(tmp_path, monkeypatch):
@@ -756,4 +758,31 @@ def test_the_dips_engine_needs_slice_b_criteria_and_artefact_bins(tmp_path, monk
     with pytest.raises(SystemExit, match="other search criteria or code"):
         dips_inject(tmp_path, monkeypatch, *extra)
     # Refused before start_run: no run directory is left behind.
+    assert not (tmp_path / "data" / "runs").exists()
+
+
+def test_a_dips_replay_skips_the_coverage_detrend(tmp_path, monkeypatch):
+    path = tmp_path / "1.npz"
+    long_star(path)
+    crit = load_criteria(relaxed_b1(tmp_path)).values
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(args[0])
+        return detrend(*args, **kwargs)
+
+    monkeypatch.setattr("tess_hunt.benchmark.detrend", counted)
+    drawn = injection_job((SUN, path, [], crit, ["dips"], 1, 11, None, LEVEL, NO_ARTEFACTS))
+    # Drawing detrends once for the transits' coverage and once for the planted light curve.
+    assert len(calls) == 2
+    calls.clear()
+    replayed = injection_job((SUN, path, [], crit, ["dips"], 1, 11, drawn, LEVEL, NO_ARTEFACTS))
+    assert len(calls) == 1 and replayed[0]["inj_period"] == drawn[0]["inj_period"]
+
+
+def test_benchmark_known_refuses_the_dips_engine(tmp_path, monkeypatch):
+    monkeypatch.setenv("TESS_HUNT_DATA", str(tmp_path / "data"))
+    argv = ["benchmark", "known", "--known", "k.csv", "--targets", "t.parquet"]
+    with pytest.raises(SystemExit, match="BLS search"):
+        main([*argv, "--criteria", str(relaxed_b1(tmp_path))])
     assert not (tmp_path / "data" / "runs").exists()

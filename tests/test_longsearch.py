@@ -314,6 +314,10 @@ def test_a_production_longsearch_needs_its_threshold_and_controls(tmp_path, monk
         (["--scramble", "1"], "--baseline-search"),
         (["--scramble", "1", "--baseline-search", "b", "--dips-only"], "calibration"),
         (["--scramble", "1", "--baseline-search", "b", "--sample", "5"], "calibration"),
+        (
+            ["--scramble", "1", "--baseline-search", "b", "--artefacts-from", "r"],
+            "its own artefact",
+        ),
         (["--scramble", "1", "--threshold", "t.json"], "exclude each other"),
     ):
         with pytest.raises(SystemExit, match=message):
@@ -389,3 +393,12 @@ def test_a_cluster_across_a_bin_edge_is_flagged_on_the_offset_grid():
         return Dip(t, SIX_HOURS, DEPTH, 1e-4, 20.0, 1, 1.0)
 
     assert all(rule(dip(t)) for t in cluster) and not any(rule(dip(t)) for t in spread)
+
+
+def test_cameras_come_from_tess_point_and_a_star_with_no_position_has_none():
+    # tess-point works from its own pointing tables, offline.
+    star = {"tic": 5, "ra": 10.0, "dec": -60.0}
+    placed = longsearch.cameras([star, {"tic": 6, "ra": float("nan"), "dec": -60.0}])
+    assert placed[5][1] == 3 and placed[5][103] == 4 and placed[6] == {}
+    # Placing no star at all, tess-point answers with one row of -1s.
+    assert longsearch.cameras([{"tic": 6, "ra": pd.NA, "dec": None}]) == {6: {}}

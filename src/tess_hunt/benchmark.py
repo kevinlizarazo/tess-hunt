@@ -104,7 +104,7 @@ def injection_job(job: tuple) -> list[dict]:
         if not covered_sources(lc.sources, crit["sample"]):
             return [{**base, "status": "not_covered_after_fetch"} for base in bases]
         on_data = None
-        if search["engine"] == "dips":
+        if search["engine"] == "dips" and not draws:
             # A dips injection's transits are on data by the search's own rule, on the data the
             # search reads, so a planet drawn with a transit it could never see whole is no miss.
             on_data = longsearch.covered_transits(detrend(lc, crit["detrend"], known_ephs), search)
@@ -409,6 +409,11 @@ def add_parser(sub) -> None:
 
 def cmd_known(args) -> int:
     criteria = load_criteria(args.criteria)
+    if criteria["search"]["engine"] != "bls":
+        raise SystemExit(
+            f"{args.criteria.name} sets [search] engine {criteria['search']['engine']!r}; "
+            "benchmark known runs slice A's BLS search"
+        )
     run = start_run("benchmark-known", [criteria], args.production, sys.argv)
     run.record_input("known", args.known)
     run.record_input("targets", args.targets)
@@ -574,10 +579,13 @@ def cmd_inject(args) -> int:
     ok = searched(rows)
     statuses = rows["status"].value_counts()
     source = f"the threshold in `{args.threshold.name}`" if args.threshold else "`provisional_sde`"
+    measure = f"SDE {level:g}"
+    if dips:
+        measure = f"a statistic (its group's combined depth over the red-noise error) of {level:g}"
     lines = [
         f"# Injection recovery ({run.provenance['run_id']})",
         "",
-        f"Recovered: a signal at the injected ephemeris with SDE {level:g} or above ({source}).",
+        f"Recovered: a signal at the injected ephemeris with {measure} or above ({source}).",
         "",
     ]
     if args.replay:

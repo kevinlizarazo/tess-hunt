@@ -154,7 +154,8 @@ class _Boxes:
         return depth, err, coverage
 
 
-def _durations(cfg: Mapping) -> np.ndarray:
+def trial_durations(cfg: Mapping) -> np.ndarray:
+    """The search's box widths in days, ascending."""
     return np.sort(np.asarray(cfg["durations_hours"], dtype=float) / 24.0)
 
 
@@ -440,7 +441,7 @@ def shortest_period(group: Group, lc: LightCurve, cfg: Mapping) -> str | None:
     past it at a spacing of the light curve's own dips, the epochs P/k adds show a dip as deep as
     the group's. None when no k does."""
     _check(cfg)
-    train = np.array([d.t for d in find_dips(lc, _durations(cfg), cfg)])
+    train = np.array([d.t for d in find_dips(lc, trial_durations(cfg), cfg)])
     return _shortest(group, _Boxes(lc, cfg), cfg, train)
 
 
@@ -504,7 +505,7 @@ def _groups(dips: list[Dip], boxes: _Boxes, rho: float, cfg: Mapping, train: np.
     need = cfg["min_transits"]
     if len(dips) < need:
         return [], counts
-    durations = _durations(cfg)
+    durations = trial_durations(cfg)
     dips = sorted(dips, key=lambda d: d.t)
     t = np.array([d.t for d in dips])
     depth, err, coverage = _at_own_times(dips, boxes, durations)
@@ -607,7 +608,7 @@ def group_dips(dips: list[Dip], lc: LightCurve, rho: float, cfg: Mapping) -> lis
 def _pairs(dips: list[Dip], boxes: _Boxes, rho: float, cfg: Mapping) -> list[Pair]:
     if len(dips) < 2:
         return []
-    durations = _durations(cfg)
+    durations = trial_durations(cfg)
     dips = sorted(dips, key=lambda d: d.t)
     t = np.array([d.t for d in dips])
     depth, err, coverage = _at_own_times(dips, boxes, durations)
@@ -669,7 +670,7 @@ def search_dips(
     next, stopping after one whose statistic is below continue_sde; then the pairs among the dips
     left. Dips that `dropped` flags (the artefact rule) never group, and their boxes leave the data."""
     _check(cfg)
-    found = find_dips(lc, _durations(cfg), cfg)
+    found = find_dips(lc, trial_durations(cfg), cfg)
     flags = [bool(dropped(d)) for d in found]
     kept = [d for d, flag in zip(found, flags, strict=True) if not flag]
     data = lc

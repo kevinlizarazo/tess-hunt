@@ -17,7 +17,7 @@ from tess_stars2px import tess_stars2px_function_entry
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs
 from tess_hunt.config import lc_dir, load_criteria
 from tess_hunt.detrend import detrend, known_mask
-from tess_hunt.dips import Dip, find_dips, search_dips
+from tess_hunt.dips import Dip, find_dips, search_dips, trial_durations
 from tess_hunt.ephemeris import Ephemeris
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.pool import run_jobs
@@ -100,7 +100,8 @@ def code_sha256(root: Path) -> str:
 def cameras(stars: list[Mapping]) -> dict[int, dict[int, int]]:
     """Each star's camera in each sector tess-point places it in, as pixels.py looks a star up."""
     coords = pd.DataFrame(stars, columns=["tic", "ra", "dec"]).drop_duplicates("tic")
-    coords = coords.apply(pd.to_numeric, errors="coerce").dropna()
+    # A missing position becomes NaN, which tess-point places nowhere.
+    coords = coords.apply(pd.to_numeric, errors="coerce")
     out: dict[int, dict[int, int]] = {int(t): {} for t in coords["tic"]}
     if coords.empty:
         return out
@@ -108,7 +109,9 @@ def cameras(stars: list[Mapping]) -> dict[int, dict[int, int]]:
         coords["tic"].to_numpy(int), coords["ra"].to_numpy(float), coords["dec"].to_numpy(float)
     )
     for tic, sector, camera in zip(found[0], found[3], found[4], strict=True):
-        out[int(tic)][int(sector)] = int(camera)
+        # When it places no star at all, tess-point answers with one row of -1s.
+        if sector > 0:
+            out[int(tic)][int(sector)] = int(camera)
     return out
 
 
@@ -238,10 +241,6 @@ def baseline_light_curves(run: Path) -> dict[int, str]:
     }
 
 
-def durations(cfg: Mapping) -> np.ndarray:
-    return np.sort(np.asarray(cfg["durations_hours"], dtype=float) / 24.0)
-
-
 @dataclass
 class Prepared:
     """A star's detrended, binned light curve as the dips engine reads it."""
@@ -307,7 +306,7 @@ def _dips_job(job: dict) -> tuple[dict, list[dict]]:
         row, prepared = prepare(job)
         if prepared is None:
             return row, []
-        found = find_dips(prepared.binned, durations(job["search"]), job["search"])
+        found = find_dips(prepared.binned, trial_durations(job["search"]), job["search"])
         dips = [
             {
                 **asdict(d),
@@ -364,7 +363,7 @@ def _search_job(job: dict) -> tuple[dict, list[dict], list[dict]]:
 def _search_stars(
     jobs: list[dict],
     rows: list[dict],
-    flagged: Mapping[tuple[int, int], set[int]],
+    flagged: Mapping[tuple[int, int, int], set[int]],
     window: float,
     workers: int,
 ) -> tuple[list[dict], pd.DataFrame, pd.DataFrame]:
@@ -443,7 +442,7 @@ def add_parser(sub) -> None:
     p.add_argument(
         "--artefacts-from",
         type=Path,
-        help="a longsearch run whose artefact bins to use instead of making them",
+        help="a longsearch run whose artefact bins to use instead of making them (not in production)",
     )
     p.add_argument(
         "--dips-only", action="store_true", help="find the dips and the artefact bins only"
@@ -462,6 +461,10 @@ def check_arguments(args) -> None:
         raise SystemExit("a production longsearch needs --baseline-search")
     if args.production and (args.dips_only or args.sample):
         raise SystemExit("--dips-only and --sample are for calibration, never a production run")
+    if args.production and args.artefacts_from:
+        raise SystemExit(
+            "a production longsearch makes its own artefact bins; --artefacts-from is not for it"
+        )
     if args.dips_only and args.artefacts_from:
         raise SystemExit("--dips-only makes the artefact bins that --artefacts-from would replace")
 
