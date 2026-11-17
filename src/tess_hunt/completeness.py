@@ -1,5 +1,7 @@
 """What triage passes: the injections the search recovered, replayed through novelty and LEO-Vetter's flux
-tests as triage judged real signals, and the pixel check on the known planets at their catalog ephemerides."""
+tests as triage judged real signals, and the pixel check on the known planets at their catalog ephemerides.
+The calibration mode judges recovered injections and controls the same way under a named triage criteria
+file, with no triage run, for slice B's calibration (decision 0045)."""
 
 import json
 import sys
@@ -9,7 +11,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from tess_hunt import longsearch
 from tess_hunt.benchmark import (
+    DIPS_PERIOD_EDGES,
     ENGINES,
     PERIOD_EDGES,
     RADIUS_EDGES,
@@ -63,13 +67,40 @@ REPLAY_COLUMNS = [
     "unknown",
 ]
 LEO_LISTS = ("fa_failed", "fp_failed", "unknown")
-TABLES = {
-    "by_snr": ("expected_snr", SNR_EDGES),
-    "by_period": ("inj_period", PERIOD_EDGES),
-    "by_radius": ("inj_rp_rearth", RADIUS_EDGES),
-}
+EPHEMERIS = ("period", "t0", "duration", "depth")
+# What the calibration mode records of each recovered control it judges; the judged signal's period
+# is the controls table's found_period.
+CONTROL_COLUMNS = [
+    "toi",
+    "tic",
+    "judged",
+    "judged_reason",
+    "t0",
+    "duration",
+    "depth",
+    "novelty",
+    "novelty_category",
+    "novelty_reason",
+    "leo_flux",
+    "leo_disposition",
+    "leo_reason",
+    *LEO_LISTS,
+]
 # The same search of the same light curve repeats to rounding; a larger difference is another search.
 SAME_SEARCH_RTOL = 1e-9
+
+
+def _tables(period_edges: list[float]) -> dict[str, tuple[str, list[float]]]:
+    return {
+        "by_snr": ("expected_snr", SNR_EDGES),
+        "by_period": ("inj_period", period_edges),
+        "by_radius": ("inj_rp_rearth", RADIUS_EDGES),
+    }
+
+
+def _period_edges(crit_search: Criteria) -> list[float]:
+    # Every engine of an inject run runs its criteria's search, so the criteria pick the slice.
+    return DIPS_PERIOD_EDGES if crit_search["search"]["engine"] == "dips" else PERIOD_EDGES
 
 
 def _difference(found: dict, row: dict) -> str:
@@ -103,9 +134,12 @@ def replay_job(job: dict) -> dict:
         lc = LightCurve.load(lc_dir() / f"{int(row['tic'])}.npz")
         planted, flat = plant(lc, inj, crit, job["known"])
         search = {**crit["search"], **ENGINES[row["engine"]]}
-        signals = search_star(
-            flat, rstar, mstar, search, stellar_density(star, rstar, mstar)
-        ).signals
+        rho = stellar_density(star, rstar, mstar)
+        if search["engine"] == "dips":
+            # With the artefact bins the inject run dropped dips in.
+            signals = longsearch.search_flat(flat, rho, search, job["artefacts"])[1]
+        else:
+            signals = search_star(flat, rstar, mstar, search, rho).signals
         found = classify(inj.ephemeris(), signals, crit["match"], level)
         why = _difference(found, row)
         if why:
@@ -141,17 +175,19 @@ def _aligned(table: pd.DataFrame, part: pd.DataFrame, column: str, missing) -> l
     return [values.get(key, missing) for key in zip(table["engine"], table["bin"], strict=True)]
 
 
-def summarise(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """Per bin of expected SNR, injected period and radius: the inject run's search completeness over
-    the injections it searched (`search`); over the judged injections, the share LEO-Vetter called a
-    planet candidate, the share novelty passed and the share that passed both (`triage_pass`); and
-    `product`, search times triage_pass. Then how many judged injections failed, or left unjudged, each
-    LEO-Vetter test, and each step's outcomes."""
+def summarise(
+    rows: pd.DataFrame, period_edges: list[float] = PERIOD_EDGES
+) -> dict[str, pd.DataFrame]:
+    """Per bin of expected SNR, injected period (on `period_edges`) and radius: the inject run's search
+    completeness over the injections it searched (`search`); over the judged injections, the share
+    LEO-Vetter called a planet candidate, the share novelty passed and the share that passed both
+    (`triage_pass`); and `product`, search times triage_pass. Then how many judged injections failed,
+    or left unjudged, each LEO-Vetter test, and each step's outcomes."""
     judged = rows[rows["replay"].eq("ok")]
     leo, novelty = judged["leo_flux"].eq("pass"), judged["novelty"].eq("pass")
     shares = {"leo_pc": leo, "novelty_pass": novelty, "triage_pass": leo & novelty}
     out = {}
-    for name, (column, edges) in TABLES.items():
+    for name, (column, edges) in _tables(period_edges).items():
         # completeness() bins as the inject run's own tables do; each share stands in for `recovered`.
         table = completeness(rows, column, edges).rename(
             columns={"count": "searched", "fraction": "search"}
@@ -162,6 +198,13 @@ def summarise(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
             table[share] = _aligned(table, part, "fraction", np.nan)
         table["product"] = table["search"] * table["triage_pass"]
         out[name] = table
+    return out | judged_tables(judged)
+
+
+def judged_tables(judged: pd.DataFrame, noun: str = "injections") -> dict[str, pd.DataFrame]:
+    """How many judged rows (`noun`) failed, or left unjudged, each LEO-Vetter test
+    (`failed_tests`), and each step's outcomes (`outcomes`)."""
+    out = {}
     tests = Counter(
         (kind, test.split(":")[0])
         for kind in LEO_LISTS
@@ -170,8 +213,8 @@ def summarise(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
         if test
     )
     out["failed_tests"] = pd.DataFrame(
-        [{"kind": k, "test": t, "injections": n} for (k, t), n in sorted(tests.items())],
-        columns=["kind", "test", "injections"],
+        [{"kind": k, "test": t, noun: n} for (k, t), n in sorted(tests.items())],
+        columns=["kind", "test", noun],
     )
     out["outcomes"] = pd.DataFrame(
         [
@@ -190,6 +233,170 @@ def _finished(path: Path, stage: str) -> dict:
     if provenance.get("ended_at") is None:
         raise SystemExit(f"{path.name} has not finished; only finished runs are evidence")
     return provenance
+
+
+def _as_search_run(inject: dict, code: str) -> dict:
+    """The inject run's provenance as check_reproducible reads a search run's, with `code` as its
+    search code hash. check_reproducible picks the code by the run's stage, so an inject run that
+    read artefact bins, which only the dips engine does (cmd_inject refuses them otherwise), reads
+    as a longsearch run."""
+    stage = "longsearch" if inject.get("artefacts") else inject["stage"]
+    return {**inject, "stage": stage, "search_code_sha256": code}
+
+
+def _artefact_bins(inject_dir: Path, inject: dict, crit_search: Criteria) -> pd.DataFrame | None:
+    """The artefact bins a dips inject run dropped dips in, refused unless they are the file it
+    read; None for a slice A run."""
+    made = inject.get("artefacts")
+    if not made:
+        return None
+    source = runs_dir() / made["run_id"]
+    path = source / "artefacts.parquet"
+    if not path.is_file() or sha256_file(path) != inject["inputs"]["artefacts"]["sha256"]:
+        raise SystemExit(
+            f"{made['run_id']}/artefacts.parquet is not the artefact file {inject_dir.name} read"
+        )
+    return longsearch.read_artefacts(source, crit_search["artefacts"])
+
+
+def _recovered(inject_dir: Path, workers: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The inject run's searched injections and the recovered ones among them, refused when a
+    recovered injection's light curve changed since."""
+    # The default parser is not correctly rounded; it would move the planets by a few ULP.
+    injections = pd.read_csv(inject_dir / "injections.csv", float_precision="round_trip")
+    searched = injections[injections["status"] == "ok"]
+    recovered = searched[searched["recovered"].astype(bool)]
+    # A refetch since the inject run would plant its planets in other data.
+    curves = recovered.drop_duplicates("tic").assign(control=False)
+    check_light_curves(curves, sorted(int(t) for t in curves["tic"]), workers, "inject run")
+    return searched, recovered
+
+
+def _replays(
+    recovered: pd.DataFrame,
+    stars: pd.DataFrame,
+    mask_catalogs: Path,
+    crit_search: Criteria,
+    crit_triage: Criteria,
+    level: float,
+    continue_sde: float,
+    artefacts: pd.DataFrame | None,
+    workers: int,
+) -> list[dict]:
+    """replay_job on each recovered injection. `continue_sde` and `level` are the inject run's: its
+    search's and the one it recovered at."""
+    masks = load_known(mask_catalogs)
+    detrend_cfg = crit_search["detrend"]
+    mask_sources = tuple(detrend_cfg["mask_sources"])
+    fallback = detrend_cfg["fallback_duration_days"]
+    crit = {
+        **crit_search.values,
+        "search": {**crit_search["search"], "continue_sde": continue_sde},
+    }
+    rows = recovered.to_dict("records")
+    extra: list[dict] = [{} for _ in rows]
+    if artefacts is not None:
+        window = crit_search["artefacts"]["artefact_window_days"]
+        flagged = longsearch.flagged_bins(artefacts, window)
+        placed = longsearch.cameras([_star(stars, int(r["tic"])) for r in rows])
+        extra = [
+            {
+                "artefacts": {
+                    "flagged": flagged,
+                    "cameras": placed.get(int(r["tic"]), {}),
+                    "window": window,
+                }
+            }
+            for r in rows
+        ]
+    jobs = [
+        {
+            "row": row,
+            "star": _star(stars, int(row["tic"])),
+            # What the inject run masked in its search and triage excluded from LEO-Vetter's input.
+            "known": known_ephemerides(masks, int(row["tic"]), fallback, mask_sources),
+            "criteria": crit,
+            "triage": crit_triage.values,
+            "level": level,
+            **more,
+        }
+        for row, more in zip(rows, extra, strict=True)
+    ]
+    return run_jobs(replay_job, jobs, workers)
+
+
+def _judge_novelty(
+    results: list[dict],
+    ok: str,
+    stars: pd.DataFrame,
+    catalog: pd.DataFrame,
+    crit_triage: Criteria,
+    crit_search: Criteria,
+) -> None:
+    """Novelty, as triage judges it, on each result whose `ok` column says "ok", in place."""
+    for r in results:
+        if r.get(ok) == "ok":
+            result = judge_novelty(
+                _star(stars, int(r["tic"])),
+                _eph(r),
+                catalog,
+                crit_triage["novelty"],
+                crit_search["match"],
+            )
+            r |= {
+                "novelty": str(result.outcome),
+                "novelty_category": result.evidence.get("category", ""),
+                "novelty_reason": scrub(result.reason),
+            }
+
+
+def _injection_lines(tables: dict, counts: dict, statistic: str) -> list[str]:
+    """The summary's account of the judged injections, after its opening paragraph."""
+    return [
+        f"Judged: {counts['ok']}. Not reproduced: {counts['not_reproduced']} (the search did not "
+        f"match the injection at the rank, period and {statistic} the inject run recorded). Errors: "
+        f"{counts['error']}. Only judged injections enter the shares below.",
+        "",
+        md_table(tables["outcomes"]),
+        "",
+        "`search` is the inject run's search completeness over the injections it searched. "
+        "`leo_pc`, `novelty_pass` and `triage_pass` (both passed) are shares of the judged "
+        "injections; `product` is `search` times `triage_pass`. Pixels are not replayed: an "
+        "injected transit is not in the pixels, so `benchmark pixel-completeness` measures that "
+        "step on the known planets.",
+        "",
+        "## By expected SNR",
+        "",
+        md_table(tables["by_snr"]),
+        "",
+        "## By injected period (days)",
+        "",
+        md_table(tables["by_period"]),
+        "",
+        "## By injected radius (Earth radii)",
+        "",
+        md_table(tables["by_radius"]),
+        "",
+        "## LEO-Vetter tests failed or not judged",
+        "",
+        md_table(tables["failed_tests"]),
+        "",
+    ]
+
+
+def _replay_counts(rows: pd.DataFrame) -> dict[str, int]:
+    statuses = rows["replay"].value_counts()
+    return {s: int(statuses.get(s, 0)) for s in ("ok", "not_reproduced", "error")}
+
+
+def _measure(crit_search: Criteria, level: float) -> tuple[str, str]:
+    """The search's statistic at `level`, as the summary words it, and the statistic's name."""
+    if crit_search["search"]["engine"] == "dips":
+        return (
+            f"a statistic (its group's combined depth over the red-noise error) of {level:.2f}",
+            ("statistic"),
+        )
+    return f"SDE {level:.2f}", "SDE"
 
 
 def _refuse(args, inject: dict, triaged: dict, crit_triage: Criteria) -> tuple[Criteria, float]:
@@ -213,9 +420,7 @@ def _refuse(args, inject: dict, triaged: dict, crit_triage: Criteria) -> tuple[C
     threshold = read_threshold(threshold_file)
     # The inject run refused a threshold made with other search code, so the threshold names its code.
     crit_search = check_reproducible(
-        {**inject, "search_code_sha256": threshold["search_code_sha256"]},
-        args.targets,
-        "inject run",
+        _as_search_run(inject, threshold["search_code_sha256"]), args.targets, "inject run"
     )
     if triaged["criteria"][0]["sha256"] != crit_search.sha256:
         raise SystemExit(f"{judged} ran other search criteria than {injected}")
@@ -250,13 +455,8 @@ def cmd_triage_completeness(args) -> int:
     triaged = _finished(args.triage_run, "triage")
     crit_triage = load_criteria(args.criteria_triage)
     crit_search, level = _refuse(args, inject, triaged, crit_triage)
-    # The default parser is not correctly rounded; it would move the planets by a few ULP.
-    injections = pd.read_csv(args.inject_run / "injections.csv", float_precision="round_trip")
-    searched = injections[injections["status"] == "ok"]
-    recovered = searched[searched["recovered"].astype(bool)]
-    # A refetch since the inject run would plant its planets in other data.
-    curves = recovered.drop_duplicates("tic").assign(control=False)
-    check_light_curves(curves, sorted(int(t) for t in curves["tic"]), args.workers, "inject run")
+    artefacts = _artefact_bins(args.inject_run, inject, crit_search)
+    searched, recovered = _recovered(args.inject_run, args.workers)
     run = start_run(
         "benchmark-triage-completeness", [crit_search, crit_triage], args.production, sys.argv
     )
@@ -270,89 +470,46 @@ def cmd_triage_completeness(args) -> int:
         run.record_input(name, path)
     for name, path in snapshot_inputs(args.mask_catalogs).items():
         run.record_input(f"mask_{name}", path)
+    if artefacts is not None:
+        run.record_input(
+            "artefacts", runs_dir() / inject["artefacts"]["run_id"] / "artefacts.parquet"
+        )
     stars = pd.read_parquet(args.targets).set_index("tic")
-    masks = load_known(args.mask_catalogs)
-    detrend_cfg = crit_search["detrend"]
-    mask_sources = tuple(detrend_cfg["mask_sources"])
-    fallback = detrend_cfg["fallback_duration_days"]
-    crit = {**crit_search.values, "search": {**crit_search["search"], "continue_sde": level}}
-    jobs = [
-        {
-            "row": row,
-            "star": _star(stars, int(row["tic"])),
-            # What the inject run masked in its search and triage excluded from LEO-Vetter's input.
-            "known": known_ephemerides(masks, int(row["tic"]), fallback, mask_sources),
-            "criteria": crit,
-            "triage": crit_triage.values,
-            "level": level,
-        }
-        for row in recovered.to_dict("records")
-    ]
-    replays = run_jobs(replay_job, jobs, args.workers)
+    replays = _replays(
+        recovered,
+        stars,
+        args.mask_catalogs,
+        crit_search,
+        crit_triage,
+        level,
+        level,
+        artefacts,
+        args.workers,
+    )
     # Loaded only now: near a gigabyte at its peak, it would crowd the workers under a memory cap, and
     # its files are the ones triage loaded (checked above).
     catalog = load_v2_catalog(args.catalogs)
-    for r in replays:
-        if r["replay"] == "ok":
-            result = judge_novelty(
-                _star(stars, int(r["tic"])),
-                _eph(r),
-                catalog,
-                crit_triage["novelty"],
-                crit_search["match"],
-            )
-            r |= {
-                "novelty": str(result.outcome),
-                "novelty_category": result.evidence.get("category", ""),
-                "novelty_reason": scrub(result.reason),
-            }
+    _judge_novelty(replays, "replay", stars, catalog, crit_triage, crit_search)
     replayed = pd.DataFrame(replays, columns=[*KEYS, *REPLAY_COLUMNS])
     rows = searched.merge(replayed, on=KEYS, how="left")
     rows.to_csv(run.path / "rows.csv", index=False)
-    tables = summarise(rows)
+    tables = summarise(rows, _period_edges(crit_search))
     for name, table in tables.items():
         table.to_csv(run.path / f"{name}.csv", index=False)
-    statuses = rows["replay"].value_counts()
-    counts = {s: int(statuses.get(s, 0)) for s in ("ok", "not_reproduced", "error")}
+    counts = _replay_counts(rows)
     steps = tables["outcomes"].set_index("step")
+    measure, statistic = _measure(crit_search, level)
     lines = [
         f"# Triage completeness ({run.provenance['run_id']})",
         "",
         f"Inject run `{args.inject_run.resolve().name}`: {len(rows)} injections searched, "
-        f"{len(recovered)} recovered at SDE {level:.2f} or above (the threshold from "
+        f"{len(recovered)} recovered at {measure} or above (the threshold from "
         f"`{threshold_run}`). Each recovered injection was planted and searched again as the inject "
         "run did it, then judged by novelty and LEO-Vetter's flux tests as triage run "
         f"`{args.triage_run.resolve().name}` judged its signals, on the signal the search matched to "
         "the injection, with the star's other signals at or above the threshold dropped.",
         "",
-        f"Judged: {counts['ok']}. Not reproduced: {counts['not_reproduced']} (the search did not "
-        "match the injection at the rank, period and SDE the inject run recorded). Errors: "
-        f"{counts['error']}. Only judged injections enter the shares below.",
-        "",
-        md_table(tables["outcomes"]),
-        "",
-        "`search` is the inject run's search completeness over the injections it searched. "
-        "`leo_pc`, `novelty_pass` and `triage_pass` (both passed) are shares of the judged "
-        "injections; `product` is `search` times `triage_pass`. Pixels are not replayed: an "
-        "injected transit is not in the pixels, so `benchmark pixel-completeness` measures that "
-        "step on the known planets.",
-        "",
-        "## By expected SNR",
-        "",
-        md_table(tables["by_snr"]),
-        "",
-        "## By injected period (days)",
-        "",
-        md_table(tables["by_period"]),
-        "",
-        "## By injected radius (Earth radii)",
-        "",
-        md_table(tables["by_radius"]),
-        "",
-        "## LEO-Vetter tests failed or not judged",
-        "",
-        md_table(tables["failed_tests"]),
-        "",
+        *_injection_lines(tables, counts, statistic),
     ]
     (run.path / "summary.md").write_text("\n".join(lines))
     run.finish(
@@ -363,6 +520,273 @@ def cmd_triage_completeness(args) -> int:
         error=counts["error"],
         **{step: steps.loc[step].to_dict() for step in steps.index},
     )
+    print("\n".join(lines))
+    return 0
+
+
+def control_job(job: dict) -> dict:
+    """One recovered control's matched signal judged by LEO-Vetter's flux tests as triage judges a
+    signal: on its host's light curve with no known object excluded, as the controls run searched
+    it with masks off, and with the host's other signals at or above the level dropped."""
+    signal = job["signal"]
+    base = {"toi": job["toi"], "tic": job["tic"], **{k: signal[k] for k in EPHEMERIS}}
+    try:
+        lc = LightCurve.load(lc_dir() / f"{job['tic']}.npz")
+        others = [_eph(o) for o in job["others"]]
+        flux, outcome, _ = judge_flux(
+            lc, job["star"], _eph(signal), others, [], job["detrend"], job["triage"]
+        )
+    except Exception as exc:  # one bad control must not stop the run; it is recorded
+        return {**base, "judged": "error", "judged_reason": scrub(f"{type(exc).__name__}: {exc}")}
+    return {
+        **base,
+        "judged": "ok",
+        "judged_reason": "",
+        "leo_flux": str(flux.outcome),
+        "leo_disposition": flux.evidence.get("disposition"),
+        "leo_reason": scrub(flux.reason),
+        **{k: ", ".join(getattr(outcome, k)) if outcome else "" for k in LEO_LISTS},
+    }
+
+
+def _calibration_inject(args, inject: dict) -> tuple[Criteria, float, float]:
+    """Stops on any reason the replay would not plant and search as the inject run did; otherwise
+    returns its search criteria, the level it recovered at and its search's continue_sde."""
+    name = args.inject_run.name
+    if args.targets is None or args.mask_catalogs is None:
+        raise SystemExit("--inject-run needs --targets and --mask-catalogs")
+    code = inject.get("search_code_sha256")
+    if code is None:
+        raise SystemExit(
+            f"{name} records no search code hash, so its search cannot be checked before it is "
+            "replayed; only a dips inject run records one"
+        )
+    crit_search = check_reproducible(_as_search_run(inject, code), args.targets, "inject run")
+    if sha256_file(repo_root() / "uv.lock") != inject["uv_lock_sha256"]:
+        raise SystemExit(
+            f"uv.lock differs from the one {name} ran, so its search could find other signals"
+        )
+    check_mask_snapshot(inject, args.mask_catalogs, "inject run")
+    ran = inject.get("threshold")
+    if ran is not None:
+        return crit_search, float(ran["value"]), float(ran["value"])
+    # As cmd_inject: without a threshold the search keeps its own continue_sde, and an injection is
+    # recovered at provisional_sde.
+    return (
+        crit_search,
+        float(crit_search["benchmark"]["provisional_sde"]),
+        float(crit_search["search"]["continue_sde"]),
+    )
+
+
+def _calibration_controls(args, controls: dict) -> tuple[Criteria, float]:
+    """Stops on any reason the controls run's controls cannot be judged as it searched them;
+    otherwise returns its search criteria and the level it held them to."""
+    name = args.controls_run.name
+    if controls.get("scramble") is not None:
+        raise SystemExit(f"{name} is a null (scrambled) run, so its controls were scrambled too")
+    if "controls" not in controls["inputs"]:
+        raise SystemExit(f"{name} searched no controls")
+    if args.control_targets is None:
+        raise SystemExit("--controls-run needs --control-targets")
+    if sha256_file(args.control_targets) != controls["inputs"]["control_targets"]["sha256"]:
+        raise SystemExit(f"--control-targets differs from the control targets {name} read")
+    entry = controls["criteria"][0]
+    path = Path(entry["file"])
+    crit_search = load_criteria(path) if path.is_file() else None
+    if crit_search is None or crit_search.sha256 != entry["sha256"]:
+        raise SystemExit(f"the search criteria file changed since {name} ran")
+    ran = controls.get("threshold")
+    # As longsearch held its controls: to the threshold it ran at, or provisional_sde without one.
+    level = float(ran["value"]) if ran else float(crit_search["benchmark"]["provisional_sde"])
+    return crit_search, level
+
+
+def _control_jobs(
+    run_dir: Path, crit_search: Criteria, crit_triage: Criteria, level: float, args
+) -> tuple[pd.DataFrame, list[dict], pd.DataFrame]:
+    """control_job's jobs, one per control the run recovered, refused when a host's light curve
+    changed since; with the run's controls table and the control hosts' targets."""
+    table = pd.read_csv(run_dir / "controls.csv", dtype={"toi": str}, float_precision="round_trip")
+    # Only the controls' rows: the run may also hold sample stars' groups, which the calibration
+    # never reads (design 4.4).
+    control = [("control", "==", True)]
+    signals = pd.read_parquet(run_dir / "signals.parquet", filters=control)
+    hosts = pd.read_parquet(run_dir / "stars.parquet", filters=control)
+    recovered = table[table["recovered"].astype(bool)]
+    # A refetch since the run would judge other data than it searched.
+    check_light_curves(
+        hosts.assign(control=False),
+        sorted({int(t) for t in recovered["tic"]}),
+        args.workers,
+        "controls run",
+    )
+    stars = pd.read_parquet(args.control_targets).set_index("tic")
+    jobs = []
+    for r in recovered.to_dict("records"):
+        tic, rank = int(r["tic"]), int(r["rank"])
+        own = signals[signals["tic"] == tic]
+        jobs.append(
+            {
+                "toi": r["toi"],
+                "tic": tic,
+                "signal": own[own["rank"] == rank].iloc[0].to_dict(),
+                "others": own[(own["rank"] != rank) & (own["sde"] >= level)].to_dict("records"),
+                "star": _star(stars, tic),
+                "detrend": crit_search["detrend"],
+                "triage": crit_triage.values,
+            }
+        )
+    return table, jobs, stars
+
+
+def cmd_triage_calibration(args) -> int:
+    """Slice B's calibration (decision 0045): an inject run's recovered injections, replayed as
+    triage completeness replays them, and a longsearch run's recovered controls, judged by novelty
+    and LEO-Vetter's flux tests under `--criteria-triage`, with no triage run or threshold run to
+    hold them to. Never production."""
+    if args.production:
+        raise SystemExit(
+            "triage calibration judges under a criteria file no triage run used, so it is never "
+            "a production run"
+        )
+    if args.inject_run is None and args.controls_run is None:
+        raise SystemExit("give --inject-run, --controls-run or both")
+    crit_triage = load_criteria(args.criteria_triage)
+    searches = []
+    if args.inject_run:
+        inject = _finished(args.inject_run, "benchmark-inject")
+        crit_search, level, continue_sde = _calibration_inject(args, inject)
+        artefacts = _artefact_bins(args.inject_run, inject, crit_search)
+        searched, recovered = _recovered(args.inject_run, args.workers)
+        searches.append(crit_search)
+    if args.controls_run:
+        controls = _finished(args.controls_run, "longsearch")
+        crit_controls, control_level = _calibration_controls(args, controls)
+        table, control_jobs, hosts = _control_jobs(
+            args.controls_run, crit_controls, crit_triage, control_level, args
+        )
+        searches.append(crit_controls)
+    if len({c.sha256 for c in searches}) > 1:
+        raise SystemExit(
+            f"{args.inject_run.name} and {args.controls_run.name} ran other search criteria: one "
+            "calibration trial judges one setting"
+        )
+    run = start_run("benchmark-triage-calibration", [searches[0], crit_triage], False, sys.argv)
+    for name, path in snapshot_inputs(args.catalogs).items():
+        run.record_input(name, path)
+    lines = [
+        f"# Triage calibration ({run.provenance['run_id']})",
+        "",
+        f"Not a production run. Novelty and LEO-Vetter's flux tests judged under "
+        f"`{args.criteria_triage.name}` (sha256 in provenance.json), with no triage run: its "
+        "`[novelty]`, `[leo]` and `[leo_metrics]` are the ones measured.",
+        "",
+    ]
+    summary: dict = {}
+    replays, results = [], []
+    if args.inject_run:
+        run.record("inject_run", args.inject_run.resolve().name)
+        run.record_input("injections", args.inject_run / "injections.csv")
+        run.record_input("targets", args.targets)
+        for name, path in snapshot_inputs(args.mask_catalogs).items():
+            run.record_input(f"mask_{name}", path)
+        if artefacts is not None:
+            run.record_input(
+                "artefacts", runs_dir() / inject["artefacts"]["run_id"] / "artefacts.parquet"
+            )
+        stars = pd.read_parquet(args.targets).set_index("tic")
+        replays = _replays(
+            recovered,
+            stars,
+            args.mask_catalogs,
+            crit_search,
+            crit_triage,
+            level,
+            continue_sde,
+            artefacts,
+            args.workers,
+        )
+    if args.controls_run:
+        run.record("controls_run", args.controls_run.resolve().name)
+        for name in ("controls", "signals", "stars"):
+            ext = "csv" if name == "controls" else "parquet"
+            run.record_input(f"controls_run_{name}", args.controls_run / f"{name}.{ext}")
+        run.record_input("control_targets", args.control_targets)
+        results = run_jobs(control_job, control_jobs, args.workers)
+    # Loaded only now, after the workers: near a gigabyte at its peak.
+    catalog = load_v2_catalog(args.catalogs)
+    if args.inject_run:
+        _judge_novelty(replays, "replay", stars, catalog, crit_triage, crit_search)
+        replayed = pd.DataFrame(replays, columns=[*KEYS, *REPLAY_COLUMNS])
+        rows = searched.merge(replayed, on=KEYS, how="left")
+        rows.to_csv(run.path / "rows.csv", index=False)
+        tables = summarise(rows, _period_edges(crit_search))
+        for name, part in tables.items():
+            part.to_csv(run.path / f"{name}.csv", index=False)
+        counts = _replay_counts(rows)
+        measure, statistic = _measure(crit_search, level)
+        lines += [
+            "## Injections",
+            "",
+            f"Inject run `{args.inject_run.resolve().name}`: {len(rows)} injections searched, "
+            f"{len(recovered)} recovered at {measure} or above. Each recovered injection was "
+            "planted and searched again as the inject run did it, then judged on the signal the "
+            "search matched to the injection, with the star's other signals at or above that "
+            "level dropped.",
+            "",
+            *_injection_lines(tables, counts, statistic),
+        ]
+        steps = tables["outcomes"].set_index("step")
+        summary["injections"] = {
+            "searched": len(rows),
+            "recovered": len(recovered),
+            "judged": counts["ok"],
+            "not_reproduced": counts["not_reproduced"],
+            "error": counts["error"],
+            **{step: steps.loc[step].to_dict() for step in steps.index},
+        }
+    if args.controls_run:
+        _judge_novelty(results, "judged", hosts, catalog, crit_triage, crit_controls)
+        rows = table.merge(
+            pd.DataFrame(results, columns=CONTROL_COLUMNS), on=["toi", "tic"], how="left"
+        )
+        rows.to_csv(run.path / "controls.csv", index=False)
+        judged = rows[rows["judged"].eq("ok")]
+        tables = judged_tables(judged, "controls")
+        for name, part in tables.items():
+            part.to_csv(run.path / f"controls_{name}.csv", index=False)
+        measure, _ = _measure(crit_controls, control_level)
+        shown = ["toi", "tic", "required", "found_period", "sde", "rank", "leo_flux"]
+        shown += ["leo_disposition", "novelty", "novelty_category", *LEO_LISTS]
+        lines += [
+            "## Controls",
+            "",
+            f"Controls run `{args.controls_run.resolve().name}`: {len(rows)} controls, "
+            f"{int(rows['recovered'].astype(bool).sum())} recovered at {measure} or above, "
+            f"{len(judged)} judged. Each recovered control's matched signal was judged on its "
+            "host's light curve with masks off, as the run searched it, with the host's other "
+            "signals at or above that level dropped. Novelty judges a control as it would a new "
+            "signal, so a catalogued planet does not pass it.",
+            "",
+            md_table(tables["outcomes"]),
+            "",
+            md_table(judged.reindex(columns=shown)),
+            "",
+            "### LEO-Vetter tests failed or not judged, on the controls",
+            "",
+            md_table(tables["failed_tests"]),
+            "",
+        ]
+        steps = tables["outcomes"].set_index("step")
+        summary["controls"] = {
+            "controls": len(rows),
+            "recovered": int(rows["recovered"].astype(bool).sum()),
+            "judged": len(judged),
+            **{step: steps.loc[step].to_dict() for step in steps.index},
+        }
+    (run.path / "summary.md").write_text("\n".join(lines))
+    run.finish(**summary)
     print("\n".join(lines))
     return 0
 

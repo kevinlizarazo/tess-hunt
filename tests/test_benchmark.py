@@ -13,6 +13,7 @@ from tess_hunt import longsearch
 from tess_hunt.benchmark import (
     DIPS_PERIOD_EDGES,
     SNR_EDGES,
+    classify_dips,
     completeness,
     completeness_map,
     injection_job,
@@ -786,3 +787,44 @@ def test_benchmark_known_refuses_the_dips_engine(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="BLS search"):
         main([*argv, "--criteria", str(relaxed_b1(tmp_path))])
     assert not (tmp_path / "data" / "runs").exists()
+
+
+def test_classify_dips_keeps_the_ways_of_recovery_apart():
+    truth = Ephemeris(110.0, 100.0, 0.3)
+    at_period = classify_dips(truth, [sig(110.0)], [()], MATCH, LEVEL)
+    assert at_period["recovered_as"] == "period" and at_period["recovered"]
+    # Emitted at half the period, with the true one among its group's aliases: recovery.classify
+    # alone calls it a harmonic and no recovery.
+    alias = classify_dips(truth, [sig(55.0)], [(110.0,)], MATCH, LEVEL)
+    assert alias["alias"] and not alias["recovered"]
+    assert (alias["recovered_as"], alias["group_alias_period"], alias["group_alias_rank"]) == (
+        "group_alias",
+        110.0,
+        1,
+    )
+    harmonic = classify_dips(truth, [sig(55.0)], [()], MATCH, LEVEL)
+    assert harmonic["recovered_as"] == "harmonic" and np.isnan(harmonic["group_alias_period"])
+    weak = LEVEL - 1.0
+    for aliases in ([(110.0,)], [()]):
+        verdict = classify_dips(truth, [sig(55.0, sde=weak)], aliases, MATCH, LEVEL)
+        assert verdict["recovered_as"] == "missed"
+    # A signal at the true period, below the level, is the truth's match; another signal's alias
+    # does not stand in for it.
+    both = [sig(110.0, sde=weak), sig(55.0, rank=2)]
+    assert classify_dips(truth, both, [(), (110.0,)], MATCH, LEVEL)["recovered_as"] == "missed"
+    assert classify_dips(truth, [sig(70.0)], [(140.0,)], MATCH, LEVEL)["recovered_as"] == "missed"
+
+
+def test_a_dips_injection_found_at_half_its_period_is_recovered_at_a_group_alias(tmp_path):
+    # No 55 d epoch between the three transits is observed, so the search emits 55 d with 110 d as
+    # its group's alias (test_dips' shortest-period case, here as an injection).
+    path = tmp_path / "1.npz"
+    make_lc(sectors=(1, 13, 33), noise_ppm=300.0, seed=20).save(path)
+    crit = load_criteria(relaxed_b1(tmp_path)).values
+    planet = {"injection": 0, "inj_period": 110.0, "inj_t0": 1347.0, "inj_rp_rearth": 4.4}
+    planet |= {"inj_b": 0.2, "inj_rp_rs": 0.04, "inj_a_rs": 97.4, "inj_duration": 0.35}
+    (row,) = injection_job((SUN, path, [], crit, ["dips"], 1, 11, [planet], LEVEL, NO_ARTEFACTS))
+    assert row["status"] == "ok" and abs(row["found_period"] - 55.0) < 0.5
+    assert not row["recovered"] and row["alias"]
+    assert row["recovered_as"] == "group_alias" and abs(row["group_alias_period"] - 110.0) < 0.5
+    assert row["group_alias_rank"] == row["rank"] == 1

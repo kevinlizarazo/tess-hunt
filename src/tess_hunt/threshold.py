@@ -207,7 +207,7 @@ def own_transits(
     plain, exclude = search_input(lc, known, crit, None)
     flat = detrend(plain, crit["detrend"], exclude=exclude)
     if crit["search"]["engine"] == "dips":
-        _, found, _ = longsearch.search_flat(flat, rho, crit["search"], artefacts)
+        found = longsearch.search_flat(flat, rho, crit["search"], artefacts)[1]
     else:
         found = search_star(flat, rstar, mstar, crit["search"], rho).signals
     # longsearch.search_input scrambles as search.search_input does and keeps the scramble's order.

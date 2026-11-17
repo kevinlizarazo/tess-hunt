@@ -17,7 +17,7 @@ from tess_stars2px import tess_stars2px_function_entry
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs
 from tess_hunt.config import lc_dir, load_criteria
 from tess_hunt.detrend import detrend, known_mask
-from tess_hunt.dips import Dip, find_dips, search_dips, trial_durations
+from tess_hunt.dips import Dip, Group, find_dips, search_dips, trial_durations
 from tess_hunt.ephemeris import Ephemeris
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.pool import run_jobs
@@ -404,18 +404,19 @@ def covered_transits(lc: LightCurve, cfg: Mapping) -> Callable[[Ephemeris], int]
 
 def search_flat(
     flat: LightCurve, rho: float, cfg: Mapping, artefacts: Mapping
-) -> tuple[str, list[Signal], dict]:
+) -> tuple[str, list[Signal], dict, list[Group]]:
     """The dips engine on a detrended light curve with nothing scrambled, as an injection benchmark
-    and a null's trace-back run it: the status, the signals and the diagnostics. `artefacts` holds
-    the flagged bins, the star's cameras and the window."""
+    and a null's trace-back run it: the status, the signals, the diagnostics and the signals'
+    groups, whose aliases an injection's recovery reads. `artefacts` holds the flagged bins, the
+    star's cameras and the window."""
     binned = bin_lightcurve(flat, cfg["bin_minutes"])
     if len(binned.time) < cfg["min_points"]:
-        return "too_few_points", [], {"n_bins": len(binned.time)}
+        return "too_few_points", [], {"n_bins": len(binned.time)}, []
     dropped = artefact_rule(
         artefacts["flagged"], artefacts["cameras"], artefacts["window"], lambda t, sector: t
     )
     result = search_dips(binned, rho, cfg, dropped)
-    return "ok", result.signals, {"n_bins": len(binned.time), **result.diagnostics}
+    return "ok", result.signals, {"n_bins": len(binned.time), **result.diagnostics}, result.groups
 
 
 def add_parser(sub) -> None:

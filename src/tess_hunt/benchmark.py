@@ -3,7 +3,7 @@ triage passes (completeness.py), and gather vet-v3's controls (controls.py)."""
 
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import matplotlib
@@ -24,6 +24,7 @@ from tess_hunt.pool import process_pool  # noqa: E402
 from tess_hunt.provenance import publish_run, repo_root, sha256_file, start_run  # noqa: E402
 from tess_hunt.recovery import classify  # noqa: E402
 from tess_hunt.search import (  # noqa: E402
+    Signal,
     # The production search's status gate; search.py is frozen, so it keeps its private name.
     _search_status,
     read_threshold,
@@ -54,6 +55,50 @@ SEARCHED_COLUMNS = [
     "alias",
     "runtime_s",
 ]
+# How a dips search found a truth, in classify_dips' order of precedence.
+RECOVERED_AS = ("period", "group_alias", "harmonic", "missed")
+
+
+def classify_dips(
+    truth: Ephemeris, signals: list[Signal], aliases: list, match_cfg: dict, threshold: float
+) -> dict:
+    """recovery.classify's verdict on a dips search, with how it found the truth kept apart. The dips
+    engine emits a group at the shortest period the data allow and carries the longer periods of
+    the same dips as its aliases (decision 0044), so a truth at one of those is not a miss.
+
+    `recovered_as` is "period" when classify recovers the truth; "group_alias" when no signal's
+    period matches it but an alias of a signal at or above the threshold does, by classify's own
+    period match; "harmonic" when only a harmonic matches, as classify's `alias`, at or above the
+    threshold; "missed" otherwise. `aliases` holds each signal's group's aliases, in the order of
+    `signals`."""
+    found = classify(truth, signals, match_cfg, threshold)
+    out = {
+        **found,
+        "recovered_as": "missed",
+        "group_alias_period": np.nan,
+        "group_alias_sde": np.nan,
+        "group_alias_rank": 0,
+    }
+    if found["recovered"]:
+        return {**out, "recovered_as": "period"}
+    if found["rank"] and not found["alias"]:
+        # A signal at the true period but below the threshold: the truth's period was found, and
+        # no alias of another signal stands in for it.
+        return out
+    for s, periods in zip(signals, aliases, strict=True):
+        for period in periods:
+            at = classify(truth, [replace(s, period=float(period))], match_cfg, threshold)
+            if at["rank"] and not at["alias"]:
+                return {
+                    **out,
+                    "recovered_as": "group_alias" if at["recovered"] else "missed",
+                    "group_alias_period": float(period),
+                    "group_alias_sde": s.sde,
+                    "group_alias_rank": s.rank,
+                }
+    if found["alias"] and found["sde"] >= threshold:
+        return {**out, "recovered_as": "harmonic"}
+    return out
 
 
 def _replayed(row: dict) -> Injection:
@@ -150,15 +195,18 @@ def injection_job(job: tuple) -> list[dict]:
                 started = time.perf_counter()
                 cfg = {**search, **ENGINES[name]}
                 if cfg["engine"] == "dips":
-                    status, signals, diagnostics = longsearch.search_flat(
+                    status, signals, diagnostics, groups = longsearch.search_flat(
                         flat, rho, cfg, artefacts[0]
                     )
+                    aliases = [g.aliases for g in groups]
+                    verdict = classify_dips(inj.ephemeris(), signals, aliases, crit["match"], level)
                 else:
                     result = search_star(flat, rstar, mstar, cfg, rho)
                     # As in the search, too few bins or a non-finite top SDE take the
                     # injection out of the sample.
                     status = _search_status(result, search["min_points"])
                     signals, diagnostics = result.signals, result.diagnostics()
+                    verdict = classify(inj.ephemeris(), signals, crit["match"], level)
                 scored.append(
                     {
                         **base,
@@ -167,7 +215,7 @@ def injection_job(job: tuple) -> list[dict]:
                         "runtime_s": time.perf_counter() - started,
                         **{f"inj_{key}": value for key, value in asdict(inj).items()},
                         "expected_snr": expected_snr,
-                        **classify(inj.ephemeris(), signals, crit["match"], level),
+                        **verdict,
                         **diagnostics,
                     }
                 )
@@ -366,6 +414,29 @@ def add_parser(sub) -> None:
     )
     t.add_argument("--targets", type=Path, required=True)
     t.set_defaults(func=completeness.cmd_triage_completeness)
+    cal = modes.add_parser(
+        "triage-calibration",
+        help="slice B's calibration: judge recovered injections and controls under a named triage "
+        "criteria file, with no triage run (never production)",
+    )
+    cal.add_argument("--inject-run", type=Path, help="the inject run's directory")
+    cal.add_argument(
+        "--targets", type=Path, help="the targets the inject run searched (with --inject-run)"
+    )
+    cal.add_argument("--mask-catalogs", type=Path, help="the snapshot the inject run masked with")
+    cal.add_argument(
+        "--controls-run", type=Path, help="an unscrambled longsearch run that searched controls"
+    )
+    cal.add_argument(
+        "--control-targets",
+        type=Path,
+        help="the control hosts' targets it read (with --controls-run)",
+    )
+    cal.add_argument(
+        "--catalogs", type=Path, required=True, help="the v2 snapshot to judge novelty with"
+    )
+    cal.add_argument("--criteria-triage", type=Path, required=True)
+    cal.set_defaults(func=completeness.cmd_triage_calibration)
     x = modes.add_parser(
         "pixel-completeness",
         help="the pixel check on the known planets at their catalog ephemerides",
@@ -375,6 +446,7 @@ def add_parser(sub) -> None:
     x.set_defaults(func=completeness.cmd_pixel_completeness)
     for mode in (t, x):
         mode.add_argument("--criteria-triage", type=Path, default=Path("criteria/triage-v1.toml"))
+    for mode in (t, x, cal):
         mode.add_argument("--workers", type=int, default=8)
         mode.add_argument("--production", action="store_true")
     c = modes.add_parser(
@@ -521,6 +593,8 @@ def cmd_inject(args) -> int:
     if dips:
         run.record_input("artefacts", args.artefacts_from / "artefacts.parquet")
         run.record("artefacts", {**rule, "run_id": args.artefacts_from.resolve().name})
+        # A calibration run has no threshold to name its code, and replaying it searches again.
+        run.record("search_code_sha256", longsearch.code_sha256(repo_root()))
     known = load_known(args.catalogs)
     fallback = criteria["detrend"]["fallback_duration_days"]
     mask_sources = tuple(criteria["detrend"]["mask_sources"])
