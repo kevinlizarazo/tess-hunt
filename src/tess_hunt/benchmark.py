@@ -69,9 +69,11 @@ def classify_dips(
     `recovered_as` is "period" when classify recovers the truth; else "group_alias" when an alias of
     a signal at or above the threshold matches it, by classify's own period match; else "harmonic"
     when a signal at or above the threshold matches it at a harmonic, as classify's `alias`; else
-    "missed". Signals below the threshold take no part after the first test, so a weak match never
-    stands in front of a strong one. `aliases` holds each signal's group's aliases, in the order of
-    `signals`."""
+    "missed". "period" is classify's `recovered`, which reads only the first signal at the true
+    period: a weak one ranked ahead of a strong one at the same period makes the row "missed".
+    After that test only signals at or above the threshold take part, so no weak signal stands in
+    front of a strong group alias or harmonic. `aliases` holds each signal's group's aliases, in
+    the order of `signals`."""
     found = classify(truth, signals, match_cfg, threshold)
     out = {
         **found,

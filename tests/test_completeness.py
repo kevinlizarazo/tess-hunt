@@ -998,10 +998,14 @@ def test_calibration_mode_judges_recovered_controls_on_their_own_rows(tmp_path, 
     assert inner.any() and np.array_equal(judged["exclude"], inner)
     own = in_transit(time, Ephemeris(45.0, 1330.0, 0.2))
     assert own.any() and not (judged["exclude"] & own).any()
-    table = pd.read_csv(run / "controls.csv", dtype={"toi": str}).set_index("toi")
+    table = pd.read_csv(run / "controls.csv", dtype={"toi": str, "masked_periods": str})
+    table = table.set_index("toi")
     assert table.loc["70.01", "judged"] == "ok" and pd.isna(table.loc["71.01", "judged"])
+    # What was masked is on record: the inner planet only, neither of the control's own entries.
+    assert table.loc["70.01", "masked_periods"] == f"{INNER.period:g}"
     assert (table.loc["70.01", "leo_flux"], table.loc["70.01", "fa_failed"]) == ("fail", "MES")
     assert table.loc["70.01", "novelty_category"] == "known_to_spoc"
+    assert "masked_periods" in (run / "summary.md").read_text()
     failed_tests = pd.read_csv(run / "controls_failed_tests.csv")
     assert failed_tests.to_dict("records") == [{"kind": "fa_failed", "test": "MES", "controls": 1}]
     provenance = json.loads((run / "provenance.json").read_text())

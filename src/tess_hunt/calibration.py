@@ -55,6 +55,7 @@ EPHEMERIS = ("period", "t0", "duration", "depth")
 CONTROL_COLUMNS = [
     "toi",
     "tic",
+    "masked_periods",
     "judged",
     "judged_reason",
     "t0",
@@ -104,6 +105,8 @@ def control_job(job: dict) -> dict:
     the level dropped."""
     signal = job["signal"]
     base = {"toi": job["toi"], "tic": job["tic"], **{k: signal[k] for k in EPHEMERIS}}
+    # A catalog that lists the control at another period would mask its own transits; this shows it.
+    base["masked_periods"] = ", ".join(f"{p:g}" for p in sorted(e.period for e in job["known"]))
     try:
         lc = LightCurve.load(lc_dir() / f"{job['tic']}.npz")
         others = [_eph(o) for o in job["others"]]
@@ -325,7 +328,7 @@ class Controls:
             part.to_csv(run.path / f"controls_{name}.csv", index=False)
         measure, _ = _measure(self.crit, self.level)
         shown = ["toi", "tic", "required", "found_period", "sde", "rank", "leo_flux"]
-        shown += ["leo_disposition", "novelty", "novelty_category", *LEO_LISTS]
+        shown += ["leo_disposition", "novelty", "novelty_category", *LEO_LISTS, "masked_periods"]
         recovered = int(rows["recovered"].astype(bool).sum())
         lines = [
             "## Controls",
