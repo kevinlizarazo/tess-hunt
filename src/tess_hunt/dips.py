@@ -5,7 +5,7 @@ cfg["bin_minutes"], and every depth error carries its sector's red-noise factor 
 import math
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -39,18 +39,17 @@ class Group:
     depth: float
     depth_err: float
     statistic: float
+    # Longer periods the same dips fit that the data don't rule out either, shortest first.
+    aliases: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
 class Pair:
     dips: tuple[Dip, Dip]
     aliases: tuple[float, ...]
-
-    @property
-    def statistic(self) -> float:
-        """The two dips' inverse-variance combined depth over its error."""
-        w = [1.0 / d.err**2 for d in self.dips]
-        return sum(wi * d.depth for wi, d in zip(w, self.dips, strict=True)) / math.sqrt(sum(w))
+    # The two dips' inverse-variance combined depth over its error, at their common width, on the
+    # light curve the pair's agreement and vetoes read.
+    statistic: float
 
 
 @dataclass
@@ -315,40 +314,106 @@ def data_veto(group: Group, lc: LightCurve, cfg: Mapping) -> str | None:
     return _veto(group, _Boxes(lc, cfg), cfg)
 
 
-def _shortest(group: Group, boxes: _Boxes, cfg: Mapping) -> str | None:
-    width, min_cov = group.duration, cfg["min_coverage"]
-    members = np.array([round((d.t - group.t0) / group.period) for d in group.dips])
-    pivot = float(members.mean())
-    anchor = group.t0 + pivot * group.period
-    steps = cfg["refine_steps"]
+def _train_periods(group: Group, train: np.ndarray, cfg: Mapping) -> list[float]:
+    """Short periods the star's own dips suggest. For each member, g is the spacing of the dips
+    around it, within period_min_days, that sit on a train through it at its nearest dip's gap;
+    then s = span / N for N within one of n span / g, n from 1 to 3 (a dip or two missing between
+    found ones), span being the members' span. The span, not P, fixes s: members on a 3 d train can
+    sit 123 d apart in a group at 61.5 d whose odd epochs fell in gaps, and 61.5 d is no whole
+    multiple of 3 d."""
+    train = np.asarray(train)
+    tol = cfg["timing_tolerance"] * group.duration
+    times = np.array([d.t for d in group.dips])
+    epochs = np.rint((times - group.t0) / group.period)
+    span = float(epochs.max() - epochs.min()) * group.period
+    periods = set()
+    for tm in times:
+        near = train - tm
+        near = near[(near != 0.0) & (np.abs(near) < cfg["period_min_days"])]
+        if len(near) == 0:
+            continue
+        g = float(np.min(np.abs(near)))
+        # One gap between two box centres is too coarse to count the cycles across the span; the
+        # neighbours on the same train pin the spacing.
+        j = np.rint(near / g)
+        on = (j != 0) & (np.abs(near - j * g) <= tol)
+        g = float(np.sum(j[on] * near[on]) / np.sum(j[on] ** 2))
+        for n in (1, 2, 3):
+            cycles = round(n * span / g)
+            periods |= {span / c for c in (cycles - 1, cycles, cycles + 1) if c >= 1}
+    shorts = np.array(sorted(periods, reverse=True))
+    shorts = shorts[shorts < cfg["period_min_days"]]
+    # Only a train every member sits on can make the group its multiple.
+    position = (epochs - epochs.min())[None, :] * group.period / shorts[:, None]
+    on_train = np.all(np.abs(position - np.rint(position)) * shorts[:, None] <= tol, axis=1)
+    return [float(s) for s in shorts[on_train]]
+
+
+def _train_dip(
+    group: Group, members: np.ndarray, short: float, k: int | None, boxes: _Boxes, cfg: Mapping
+):
+    """The best combined dip at the epochs of a shorter period through the group's transits, other
+    than the group's own epochs: (period, covered epochs, depth, error), or None when the members
+    don't sit on that period's train or none of those epochs is on data.
+
+    For P/k (k given), the epochs span the data and the period is refined as the group's is, pinned
+    at its transits: the long period's small error, carried k times as many epochs, would move the
+    far boxes off a shorter signal. For a train of the star's dips (k None), the epochs lie between
+    the first and last member, where the members pin the train's times, and the period is taken as
+    it is."""
+    width, min_cov, tol = group.duration, cfg["min_coverage"], cfg["timing_tolerance"]
+    position = members * group.period / short
+    on_train = np.rint(position)
+    if np.any(np.abs(position - on_train) * short > tol * width):
+        return None
+    pivot = float(on_train.mean())
+    anchor = group.t0 + pivot * short
+    e, centres = _epochs(boxes, short, group.t0, width)
+    # The group's own epochs (members or not) are the veto's to judge.
+    if k is not None:
+        extra = e % k != 0
+    else:
+        phase = e * short / group.period
+        extra = np.abs(phase - np.rint(phase)) * group.period >= 0.5 * width
+        extra &= (e > on_train.min()) & (e < on_train.max())
+    _, _, coverage = boxes.measure(centres[extra], width)
+    if not (coverage >= min_cov).any():
+        return None
+    rel = e[extra][coverage >= min_cov] - pivot
+    # An epoch at the pivot itself doesn't move with the period, whatever the reach.
+    reach = max(1.0, float(np.max(np.abs(rel))))
+    steps = cfg["refine_steps"] if k is not None else 1
     offsets = np.linspace(-1.0, 1.0, steps) if steps > 1 else np.zeros(1)
-    for k in range(2, int(cfg["max_submultiple"]) + 1):
-        short = group.period / k
+    trials = short + offsets * tol * width / reach
+    grid = anchor + rel[None, :] * trials[:, None]
+    depth, err, coverage = (a.reshape(grid.shape) for a in boxes.measure(grid.ravel(), width))
+    covered = coverage >= min_cov
+    w = np.where(covered, 1.0 / err**2, 0.0)
+    wd = np.where(covered, w * depth, 0.0).sum(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        snr = wd / np.sqrt(w.sum(axis=1))
+    b = int(np.argmax(np.where(np.isfinite(snr), snr, -np.inf)))
+    if not np.isfinite(snr[b]):
+        return None
+    return float(trials[b]), int(covered[b].sum()), wd[b] / w[b].sum(), 1.0 / math.sqrt(w[b].sum())
+
+
+def _shortest(group: Group, boxes: _Boxes, cfg: Mapping, train: np.ndarray) -> str | None:
+    # Every k up to max_submultiple; past it, a short signal's dips also line up at its prime
+    # multiples, which no small k divides, so the trains of the star's own dips are tried too.
+    shorts = [
+        *((f"P/{k} =", group.period / k, k) for k in range(2, int(cfg["max_submultiple"]) + 1)),
+        *(("a train of the star's dips at", s, None) for s in _train_periods(group, train, cfg)),
+    ]
+    members = np.rint(np.array([(d.t - group.t0) / group.period for d in group.dips]))
+    for label, short, k in shorts:
         # Boxes this close would overlap the group's own transits.
-        if short <= width:
-            break
-        e, centres = _epochs(boxes, short, group.t0, width)
-        e, centres = e[e % k != 0], centres[e % k != 0]
-        _, _, coverage = boxes.measure(centres, width)
-        if not (coverage >= min_cov).any():
+        if short <= group.duration:
             continue
-        # P/k refined as the group's period is, pinned at its transits: the long period's small
-        # error, carried k times as many epochs, would move the far boxes off a shorter signal.
-        rel = e[coverage >= min_cov] - k * pivot
-        # An epoch at the pivot itself doesn't move with the period, whatever the reach.
-        reach = max(1.0, float(np.max(np.abs(rel))))
-        trials = short + offsets * cfg["timing_tolerance"] * width / reach
-        grid = anchor + rel[None, :] * trials[:, None]
-        depth, err, coverage = (a.reshape(grid.shape) for a in boxes.measure(grid.ravel(), width))
-        covered = coverage >= min_cov
-        w = np.where(covered, 1.0 / err**2, 0.0)
-        wd = np.where(covered, w * depth, 0.0).sum(axis=1)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            snr = wd / np.sqrt(w.sum(axis=1))
-        b = int(np.argmax(np.where(np.isfinite(snr), snr, -np.inf)))
-        if not np.isfinite(snr[b]):
+        found = _train_dip(group, members, short, k, boxes, cfg)
+        if found is None:
             continue
-        d, s = wd[b] / w[b].sum(), 1.0 / math.sqrt(w[b].sum())
+        period, n, d, s = found
         # A dip there, not merely data that fail to rule one out: otherwise a long period whose
         # P/k epochs were never observed would always lose to it. A consistent P/k under
         # period_min_days leaves the signal to slice A; at or above it, the P/k group is a candidate
@@ -356,18 +421,19 @@ def _shortest(group: Group, boxes: _Boxes, cfg: Mapping) -> str | None:
         as_deep = abs(_apart(d, s, group.depth, group.depth_err, cfg["depth_tolerance"]))
         if d / s >= cfg["dip_snr_min"] and as_deep <= cfg["depth_sigma"]:
             return (
-                f"P/{k} = {trials[b]:.3f} d: its {int(covered[b].sum())} other covered epochs show "
-                f"{d * 1e6:.0f} ppm ({d / s:.1f} sigma), as deep as the group's "
-                f"{group.depth * 1e6:.0f} ppm"
+                f"{label} {period:.3f} d: its {n} other covered epochs show {d * 1e6:.0f} ppm "
+                f"({d / s:.1f} sigma), as deep as the group's {group.depth * 1e6:.0f} ppm"
             )
     return None
 
 
 def shortest_period(group: Group, lc: LightCurve, cfg: Mapping) -> str | None:
-    """Why the group is a multiple of a shorter period: for some k from 2 to max_submultiple, the
-    epochs P/k adds show a dip as deep as the group's. None when no k does."""
+    """Why the group is a multiple of a shorter period: for some k from 2 to max_submultiple, or
+    past it at a spacing of the light curve's own dips, the epochs P/k adds show a dip as deep as
+    the group's. None when no k does."""
     _check(cfg)
-    return _shortest(group, _Boxes(lc, cfg), cfg)
+    train = np.array([d.t for d in find_dips(lc, _durations(cfg), cfg)])
+    return _shortest(group, _Boxes(lc, cfg), cfg, train)
 
 
 def _at_own_times(dips: list[Dip], boxes: _Boxes, durations: np.ndarray):
@@ -423,7 +489,9 @@ def _group(dips, t, idx, epochs, period, t0, width, boxes, rho, cfg) -> Group | 
     return Group(tuple(dips[k] for k in idx[keep]), period, t0, width, d, e, statistic)
 
 
-def _groups(dips: list[Dip], boxes: _Boxes, rho: float, cfg: Mapping):
+def _groups(dips: list[Dip], boxes: _Boxes, rho: float, cfg: Mapping, train: np.ndarray):
+    """The surviving groups, strongest first, and the counts. `train` holds the times of the star's
+    dips, for the short spacings shortest_period tries."""
     counts = {"n_groups_tried": 0, "n_vetoed": 0, "n_shorter": 0}
     need = cfg["min_transits"]
     if len(dips) < need:
@@ -501,27 +569,31 @@ def _groups(dips: list[Dip], boxes: _Boxes, rho: float, cfg: Mapping):
                     continue
                 if _veto(group, boxes, cfg) is not None:
                     counts["n_vetoed"] += 1
-                elif _shortest(group, boxes, cfg) is not None:
+                elif _shortest(group, boxes, cfg, train) is not None:
                     counts["n_shorter"] += 1
                 else:
                     survivors.append(group)
-    # Two periods that the same dips fit, neither ruled out by data: the shorter is what the data
-    # allow.
-    by_dips: dict[frozenset, Group] = {}
+    # Periods that the same dips fit, none ruled out by data: the group's period is the shortest the
+    # data allow (design 4.3), and the longer ones are its aliases.
+    by_dips: dict[frozenset, list[Group]] = {}
     for g in survivors:
-        key = frozenset(g.dips)
-        if key not in by_dips or g.period < by_dips[key].period:
-            by_dips[key] = g
-    return sorted(by_dips.values(), key=lambda g: -g.statistic), counts
+        by_dips.setdefault(frozenset(g.dips), []).append(g)
+    groups = []
+    for same in by_dips.values():
+        same.sort(key=lambda g: g.period)
+        groups.append(replace(same[0], aliases=tuple(g.period for g in same[1:])))
+    return sorted(groups, key=lambda g: -g.statistic), counts
 
 
 def group_dips(dips: list[Dip], lc: LightCurve, rho: float, cfg: Mapping) -> list[Group]:
     """Sets of at least min_transits dips on one period from period_min_days to period_max_days,
     each within timing_tolerance x the group's duration of its predicted time, their depths
     agreeing within depth_sigma at that one duration, which the star's density bounds. Each passed
-    data_veto and shortest_period. Strongest statistic first."""
+    data_veto and shortest_period, the dips given standing for the star's own in the latter. Each
+    carries the longer periods its dips also fit as aliases. Strongest statistic first."""
     _check(cfg)
-    return _groups(dips, _Boxes(lc, cfg), rho, cfg)[0]
+    train = np.array([d.t for d in dips])
+    return _groups(dips, _Boxes(lc, cfg), rho, cfg, train)[0]
 
 
 def _pairs(dips: list[Dip], boxes: _Boxes, rho: float, cfg: Mapping) -> list[Pair]:
@@ -571,7 +643,7 @@ def _pairs(dips: list[Dip], boxes: _Boxes, rho: float, cfg: Mapping) -> list[Pai
                 if _veto(trial, boxes, cfg) is None:
                     aliases.append(float(period))
             if aliases:
-                out.append(Pair((dips[i], dips[j]), tuple(aliases)))
+                out.append(Pair((dips[i], dips[j]), tuple(aliases), d / e))
     return out
 
 
@@ -599,6 +671,8 @@ def search_dips(
             if flag:
                 gone |= np.abs(lc.time - d.t) < 0.5 * d.duration
         data = lc.select(~gone)
+    # Every dip the artefact rule left, capped or not, is evidence of a short-period train.
+    train = np.array([d.t for d in kept])
     budget_exhausted = len(kept) > cfg["max_dips"]
     if budget_exhausted:
         kept = sorted(kept, key=lambda d: -d.snr)[: cfg["max_dips"]]
@@ -613,7 +687,7 @@ def search_dips(
     }
     if len(data.time) == 0:
         return DipResult([], [], diagnostics, [])
-    groups, counts = _groups(kept, _Boxes(data, cfg), rho, cfg)
+    groups, counts = _groups(kept, _Boxes(data, cfg), rho, cfg, train)
     # Counted on the first pass, over all of the star's dips.
     diagnostics |= counts
     if groups:
@@ -636,10 +710,11 @@ def search_dips(
             )
         )
         kept = [d for d in kept if d not in g.dips]
-        # Its transits leave the data too, so they can't prop up a later group's statistic or
-        # shortest-period test.
-        data = data.select(~in_transit(data.time, Ephemeris(g.period, g.t0, g.duration)))
+        # Its transits leave the data too, as slice A masks them, so they can't prop up a later
+        # group's statistic or shortest-period test, or veto a pair.
+        eph = Ephemeris(g.period, g.t0, g.duration)
+        data = data.select(~in_transit(data.time, eph, cfg["iter_mask_width"]))
         if g.statistic < cfg["continue_sde"]:
             break
-        groups, _ = _groups(kept, _Boxes(data, cfg), rho, cfg)
+        groups, _ = _groups(kept, _Boxes(data, cfg), rho, cfg, train)
     return DipResult(signals, _pairs(kept, _Boxes(data, cfg), rho, cfg), diagnostics, emitted)

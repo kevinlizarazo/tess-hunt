@@ -5,8 +5,6 @@ import pytest
 from synthetic import correlated_noise, make_lc
 
 from tess_hunt.dips import (
-    Dip,
-    Pair,
     data_veto,
     epoch_depth,
     find_dips,
@@ -41,6 +39,7 @@ CFG = {
     "refine_steps": 21,
     "max_signals": 3,
     "continue_sde": 9.0,
+    "iter_mask_width": 2.0,
     "max_dips": 60,
 }
 DURATIONS = np.asarray(CFG["durations_hours"]) / 24.0
@@ -124,12 +123,9 @@ def test_a_single_dip_never_becomes_a_signal(cfg):
     assert result.signals == [] and result.pairs == []
 
 
-MISMATCHED = 1100e-6
-
-
-def pair_lc(depths, seed=3):
+def pair_lc(depths, seed=3, noise=NOISE):
     times = (TIMES[0], TIMES[2])
-    lc = make_lc(sectors=sectors_for(times), noise_ppm=NOISE, seed=seed)
+    lc = make_lc(sectors=sectors_for(times), noise_ppm=noise, seed=seed)
     return with_dips(lc, times, SIX_HOURS, depths)
 
 
@@ -152,20 +148,26 @@ def test_a_pair_with_no_surviving_alias_is_not_listed(cfg):
 
 
 def test_a_pair_of_mismatched_depths_is_not_listed(cfg):
-    lc = pair_lc((1500e-6, MISMATCHED))
+    # 1,500 and 1,105 ppm are 3 sigma apart in the comparison's own sigma, the depth tolerance's
+    # 10% included. At 50 ppm a bin the noise moves that by about 0.15 sigma, so any draw is 3 sigma.
+    lc = pair_lc((1500e-6, 1105e-6), noise=50.0)
     (d1, e1, _), (d2, e2, _) = (epoch_depth(lc, t, SIX_HOURS, cfg) for t in (TIMES[0], TIMES[2]))
-    # 3 sigma in the comparison's own sigma, the depth tolerance included.
     sigma = math.hypot(e1, e2, cfg["depth_tolerance"] * 0.5 * (d1 + d2))
-    assert 2.8 < (d1 - d2) / sigma < 3.5
+    assert 2.6 < (d1 - d2) / sigma < 3.4
     assert search_dips(lc, 1.0, cfg, never).pairs == []
+    assert len(search_dips(pair_lc(1500e-6, noise=50.0), 1.0, cfg, never).pairs) == 1
 
 
-def test_a_pairs_statistic_is_its_dips_combined_depth_over_error():
-    a = Dip(1330.0, 0.25, 1200e-6, 200e-6, 6.0, 1, 1.0)
-    b = Dip(2450.0, 0.25, 900e-6, 300e-6, 3.0, 42, 1.0)
-    w = np.array([1 / 200e-6**2, 1 / 300e-6**2])
-    depth = (w @ [1200e-6, 900e-6]) / w.sum()
-    assert math.isclose(Pair((a, b), (70.0,)).statistic, depth * math.sqrt(w.sum()))
+def test_a_pairs_statistic_is_measured_at_its_common_width(cfg):
+    lc = pair_lc(1500e-6)
+    (pair,) = search_dips(lc, 1.0, cfg, never).pairs
+    best = -math.inf
+    for width in DURATIONS:
+        measured = [epoch_depth(lc, d.t, width, cfg) for d in pair.dips]
+        if None not in measured:
+            w = np.array([1.0 / e**2 for _, e, _ in measured])
+            best = max(best, sum(w * [d for d, _, _ in measured]) / math.sqrt(w.sum()))
+    assert math.isclose(pair.statistic, best, rel_tol=1e-9)
 
 
 def test_a_period_that_predicts_a_dip_on_flat_data_is_vetoed(cfg):
@@ -193,6 +195,18 @@ def test_a_short_period_signal_makes_no_group_at_its_multiples(cfg):
     result = search_dips(lc, 1.0, cfg, never)
     assert result.signals == []
     assert result.diagnostics["n_shorter"] > 0
+
+
+@pytest.mark.parametrize("period", [3.0, 5.0])
+def test_a_short_period_train_makes_no_group_at_its_prime_multiples(cfg, period):
+    # 31 x 3 d and 31 x 5 d lie past max_submultiple; only the dips' own spacing reveals them.
+    lc = make_lc(
+        sectors=tuple(range(1, 14)),
+        noise_ppm=NOISE,
+        signals=[(period, 1326.0, 0.125, 2000e-6)],
+        seed=17,
+    )
+    assert search_dips(lc, 1.0, cfg, never).signals == []
 
 
 P2X, HALF = 69.88, 34.94
@@ -238,7 +252,12 @@ def test_a_partial_box_is_neither_a_dip_nor_a_veto(cfg):
         with_dips(make_lc(sectors=sectors, noise_ppm=NOISE, seed=9), [edge], SIX_HOURS, 1500e-6)
     )
     assert epoch_depth(lone, edge, SIX_HOURS, cfg) is None
-    assert all(d.coverage >= cfg["min_coverage"] for d in find_dips(lone, DURATIONS, cfg))
+    # The half on data is found, by a box that is itself on data, counted here from the cadences.
+    near = [d for d in find_dips(lone, DURATIONS, cfg) if abs(d.t - edge) < 0.5]
+    assert near
+    for d in near:
+        on_data = np.sum(np.abs(lone.time - d.t) < 0.5 * d.duration) / (d.duration * 48.0)
+        assert on_data >= cfg["min_coverage"]
     # Flat there, it can't veto the period, as covered flat data does in the veto test above.
     flat = cut(
         with_dips(make_lc(sectors=sectors, noise_ppm=NOISE, seed=9), TIMES, SIX_HOURS, 1500e-6)
@@ -263,6 +282,7 @@ def test_a_box_longer_than_the_star_allows_is_not_tried(cfg):
     )
     dips = find_dips(lc, DURATIONS, cfg)
     dense = group_dips(dips, lc, 5.0, cfg)
+    assert dense
     assert all(
         g.duration <= cfg["duration_factor"] * central_duration(g.period, 5.0) for g in dense
     )
@@ -312,9 +332,57 @@ def test_each_signal_comes_with_its_group(cfg):
         assert math.isclose(s.depth_snr, g.depth / g.depth_err)
 
 
+def test_ranks_mask_each_emitted_groups_transits(cfg):
+    # A shallow 70 d planet's transit at 1820 is the only other covered epoch of the 100 d alias of
+    # a deeper pair (1620, 1720). Masked once the planet is emitted, it can't veto that alias.
+    pair = (1620.0, 1720.0)
+    lc = make_lc(
+        sectors=sectors_for((*TIMES, *pair)),
+        noise_ppm=NOISE,
+        signals=[(P70, T70, SIX_HOURS, 700e-6)],
+        seed=18,
+    )
+    result = search_dips(with_dips(lc, pair, SIX_HOURS, 1500e-6), 1.0, cfg, never)
+    assert found(result.signals, P70, T70, SIX_HOURS)
+    (listed,) = [p for p in result.pairs if abs(p.dips[0].t - pair[0]) < 0.2]
+    # Box centres sit on a grid of a quarter box, so the gap is 100 d to within about 0.1 d.
+    assert any(abs(a - 100.0) < 0.25 for a in listed.aliases)
+
+
 def test_dropped_dips_never_group(cfg):
     result = search_dips(planet_70(), 1.0, cfg, lambda dip: abs(dip.t - TIMES[1]) < 0.5)
     assert result.signals == [] and result.diagnostics["n_dropped"] == 1
+
+
+def test_a_dropped_dips_box_leaves_the_data(cfg):
+    # Four equal transits; the fourth dropped counts no more than if its sector were gone.
+    fourth = T70 + P70 * 3
+    lc = make_lc(
+        sectors=sectors_for((*TIMES, fourth)),
+        noise_ppm=NOISE,
+        signals=[(P70, T70, SIX_HOURS, 1500e-6)],
+        seed=19,
+    )
+    result = search_dips(lc, 1.0, cfg, lambda dip: abs(dip.t - fourth) < 0.5)
+    (alone,) = search_dips(lc.select(lc.sector != sector_of(fourth)), 1.0, cfg, never).signals
+    (signal,) = result.signals
+    assert result.diagnostics["n_dropped"] == 1 and signal.n_transits == 3
+    assert math.isclose(signal.sde, alone.sde, rel_tol=1e-9)
+
+
+def test_the_period_is_the_shortest_the_data_allow(cfg):
+    # No 55 d epoch between the 110 d planet's transits is observed, so 55 d stands, with 110 d
+    # as its alias.
+    lc = make_lc(
+        sectors=sectors_for(tuple(T110 + P110 * m for m in (0, 3, 8))),
+        noise_ppm=NOISE,
+        signals=[(P110, T110, SIX_HOURS, 1500e-6)],
+        seed=20,
+    )
+    result = search_dips(lc, 1.0, cfg, never)
+    (signal,) = found(result.signals, P110 / 2, T110, SIX_HOURS)
+    (group,) = [g for g in result.groups if g.period == signal.period]
+    assert any(abs(a - P110) < 0.5 for a in group.aliases)
 
 
 def test_red_noise_factors_see_correlated_noise(cfg):
@@ -326,6 +394,17 @@ def test_red_noise_factors_see_correlated_noise(cfg):
         assert np.all(factors >= 1.0) and np.all(factors < 1.4)
     for factors in red_noise_factors(red, DURATIONS, clip).values():
         assert factors[3] > 1.5
+
+
+def test_a_constant_sector_skips_the_clip(cfg):
+    clip = cfg["red_noise_clip_sigma"]
+    lc = make_lc(sectors=(1,), noise_ppm=NOISE, seed=21)
+    lc.flux = np.ones(len(lc.time))
+    assert np.all(red_noise_factors(lc, DURATIONS, clip)[1] == 1.0)
+    # With every other bin mean the same, the robust scale is 0 and nothing is clipped, so the
+    # dip's own bin means raise the factor.
+    lc = with_dips(lc, [1340.0], SIX_HOURS, 3000e-6)
+    assert red_noise_factors(lc, DURATIONS, clip)[1][3] > 1.5
 
 
 def test_a_long_strong_dip_keeps_its_white_noise_snr(cfg):

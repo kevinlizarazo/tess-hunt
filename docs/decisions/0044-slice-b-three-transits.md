@@ -5,7 +5,9 @@
   The search's provisional values, and the choices the M6 build made in `src/tess_hunt/dips.py` within the design's
   steps, all stated under "How the search finds them", are the build's: its controller's rulings of 2026-11-16 (PF2,
   PF3, PF6 and PF7; the red-noise estimator; `depth_tolerance`; leaving deep outliers out of the statistic; what a
-  shorter period's dip does to a group) and the implementer's choices, with no acceptance by the maintainer recorded.
+  shorter period's dip does to a group), its rulings of 2026-11-17 on the task's review (the shortest period the data
+  allow, with the longer ones as aliases; trains of the star's own dips; `iter_mask_width`; the pair's statistic), and
+  the implementer's choices, with no acceptance by the maintainer recorded.
   The red-noise estimator departs from the M6 plan, which counted every cadence; the controller puts that to the
   maintainer. Decision 0045 sets the values after the calibration.
 
@@ -110,29 +112,40 @@ median baseline 2,554 d, minimum 355 d), the share of planets at a random phase 
    below a strong group; the search refuses criteria that break that.
 6. **The data veto.** Any other epoch of the period with the box on data whose depth falls more than `veto_sigma` below
    the group's rules the period out. An epoch with less than `min_coverage` of the box on data can't.
-7. **The shortest period.** For k from 2 to `max_submultiple`, P/k is refined as the group's period is: if the epochs
-   it adds, combined, show a dip of at least `dip_snr_min` that is as deep as the group's (within `depth_sigma`), the
-   group is dropped. Under `period_min_days` that leaves the signal to slice A; at or above it, the P/k group is a
-   candidate of its own, found from the same dips. A dip must be there: epochs never observed, or too noisy to rule a
-   dip out, don't make a long period lose. P/k no longer than the duration isn't tried, and `max_submultiple` reaches
-   at least `period_max_days` / 10, so a 10 d planet makes no group at any multiple up to the cap. Two surviving groups
-   of the same dips keep the shorter period.
-8. **The statistic.** The combined depth over its red-noise error, over every epoch of the ephemeris with the box on
+7. **The shortest period.** The group's period must be the shortest the data allow (design section 4.3). For k from 2
+   to `max_submultiple`, P/k is refined as the group's period is: if the epochs it adds, combined, show a dip of at
+   least `dip_snr_min` that is as deep as the group's (within `depth_sigma`), the group is dropped. Under
+   `period_min_days` that leaves the signal to slice A; at or above it, the P/k group is a candidate of its own, found
+   from the same dips. When no such dip shows, the group stands at P if P/k is under `period_min_days` or no P/k group
+   survives; a dip must be there for P/k to make P lose. But where P/k's added epochs were never observed, or are too
+   noisy to rule a dip out, a P/k group of the same dips at or above `period_min_days` survives too. The data then
+   allow both, and the shorter is emitted, with the longer periods of the same dips as its aliases. P/k no longer than
+   the duration isn't tried. `max_submultiple` reaches at least `period_max_days` / 10, so a 10 d planet makes no group
+   at any multiple up to the cap.
+8. **Trains of the star's own dips.** A short signal's dips also line up at its prime multiples above
+   `max_submultiple`, which no small k divides, and at half-multiples whose odd epochs fell in gaps (a 3 d train's
+   dips 123 d apart group at 61.5 d). So for each member, the dips around it within `period_min_days` that lie on a
+   train through it at its nearest dip's gap give a spacing g. For n from 1 to 3, s = span / N for N within one of
+   n x span / g, where the span runs from the first member to the last. When every member sits on that s-train
+   within `timing_tolerance` times the duration, the train's other epochs between the first and last member are
+   tested as P/k's are, unrefined, since the members pin them there; a dip as deep drops the group.
+9. **The statistic.** The combined depth over its red-noise error, over every epoch of the ephemeris with the box on
    data, at the best of `refine_steps` periods within `timing_tolerance` of the members' times. At each trial period an
    epoch more than `depth_sigma` deeper than the members' depth there is left out, so a deep outlier (an artefact, an
    eclipse) can't raise a group's rank; a shallower one stays in, and may veto. The statistic fills the `sde` column,
    so `threshold.py` and `triage.py` sort on it as on slice A's. The members' combined depth over its error fills
    `depth_snr`, and their count `n_transits`.
-9. **Ranks.** Up to `max_signals` groups, each emitted group's dips and transits masked before the next, stopping after
-   a group whose statistic is below `continue_sde`, as slice A's search stops.
-10. **Pairs.** Among the dips no signal took: two dips at least `alias_min_days` apart whose depths agree, within
+10. **Ranks.** Up to `max_signals` groups, stopping after a group whose statistic is below `continue_sde`, as slice
+    A's search stops. Before the next, each emitted group's dips leave the dip list and its transits, `iter_mask_width`
+    times its duration wide, leave the data, as slice A masks them.
+11. **Pairs.** Among the dips no signal took: two dips at least `alias_min_days` apart whose depths agree, within
     `depth_sigma`, at each one's own best width and at their common one, listed with the aliases gap/n from
     `alias_min_days` up to the gap that pass the data veto and the duration bound. A pair's statistic is its two dips'
-    combined depth over its error.
+    combined depth over its error at their common width, on the light curve its agreement and vetoes read.
 
-At most `max_dips` dips per star enter steps 4 to 10, the strongest, and the star records when that cap bites. Each
-star records its dips, dips dropped as artefacts, groups tried, groups vetoed, groups dropped as multiples, the
-strongest group's statistic and the cap.
+At most `max_dips` dips per star enter steps 4 to 11, the strongest, and the star records when that cap bites; every
+dip the artefact rule leaves, capped or not, counts toward step 8's trains. Each star records its dips, dips dropped as
+artefacts, groups tried, groups vetoed, groups dropped as multiples, the strongest group's statistic and the cap.
 
 ## Limitations
 
@@ -147,6 +160,11 @@ strongest group's statistic and the cap.
 - Pairs are listed whenever an alias survives the data veto and the duration bound, including the transits of a star's
   short-period signal; the two-transit list's cut at slice B's threshold (design section 4.7) bounds what is published.
 - Dips beyond `max_dips` don't group, but their epochs still count in the vetoes and the statistic.
+- Where P/k's epochs were never observed, a planet at P is emitted at the shortest such P/k at or above
+  `period_min_days`, with P among its aliases; the period is ambiguous there, and the aliases say so.
+- The train rule sees only trains whose dips pass `dip_snr_min` one by one and lie within `period_min_days` of a
+  member, three or fewer of them missing between found ones. A short-period signal too weak to give single dips, or
+  found only far from the group's members, can still put a group at a multiple above `max_submultiple`.
 
 ## Evidence
 
@@ -155,22 +173,27 @@ strongest group's statistic and the cap.
 - Unit tests in [tests/test_dips.py](../../tests/test_dips.py), on synthetic light curves:
   - signals: `test_three_transits_past_40_days_make_one_signal` (a 70 d planet with three transits years apart gives
     one signal at 70 d with `n_transits` 3), `test_ranks_mask_each_emitted_groups_dips` (planets at 60 d and 110 d give
-    ranks 1 and 2 with no dip shared), `test_each_signal_comes_with_its_group`;
+    ranks 1 and 2 with no dip shared), `test_each_signal_comes_with_its_group`,
+    `test_ranks_mask_each_emitted_groups_transits` (an emitted planet's transit can't veto a later pair's alias);
   - not signals (spec 5.2): `test_a_single_dip_never_becomes_a_signal`, `test_a_pair_is_listed_and_never_a_signal`
     (its aliases include the truth);
   - pairs (Review Focus 5): `test_a_pair_with_no_surviving_alias_is_not_listed`,
     `test_a_pair_of_mismatched_depths_is_not_listed` (3 sigma apart in the comparison's own sigma),
-    `test_a_pairs_statistic_is_its_dips_combined_depth_over_error`;
+    `test_a_pairs_statistic_is_measured_at_its_common_width`;
   - the data veto (spec 5.2): `test_a_period_that_predicts_a_dip_on_flat_data_is_vetoed`;
   - the shortest period (spec 5.2): `test_a_short_period_signal_makes_no_group_at_its_multiples`,
+    `test_a_short_period_train_makes_no_group_at_its_prime_multiples` (3 d and 5 d planets),
     `test_the_longer_period_wins_when_the_half_period_epochs_are_flat` (and its half-period light curve flags the
-    group as a multiple), `test_a_multiple_gives_way_to_its_shorter_period_group`;
+    group as a multiple), `test_a_multiple_gives_way_to_its_shorter_period_group`,
+    `test_the_period_is_the_shortest_the_data_allow` (a 110 d planet whose 55 d epochs went unobserved is emitted
+    at 55 d with 110 d among its aliases);
   - depths (spec 5.2): `test_dips_of_mismatched_depth_do_not_group`, `test_a_deep_outlier_leaves_the_statistic`,
     `test_a_depth_tolerance_that_would_stop_every_veto_is_refused`;
   - partial boxes (Review Focus 2): `test_a_partial_box_is_neither_a_dip_nor_a_veto`;
   - the duration bound: `test_a_box_longer_than_the_star_allows_is_not_tried`;
-  - the artefact rule's hook: `test_dropped_dips_never_group`;
-  - red noise: `test_red_noise_factors_see_correlated_noise`, `test_a_long_strong_dip_keeps_its_white_noise_snr`.
+  - the artefact rule's hook: `test_dropped_dips_never_group`, `test_a_dropped_dips_box_leaves_the_data`;
+  - red noise: `test_red_noise_factors_see_correlated_noise`, `test_a_constant_sector_skips_the_clip`,
+    `test_a_long_strong_dip_keeps_its_white_noise_snr`.
 - Literature, as the design read it: Hawthorn et al. 2024, arXiv 2310.17268; Montalto et al. 2020, arXiv 2008.09832;
   Cooke et al. 2021, arXiv 2011.05832; Kunimoto et al. 2025 (LEO-Vetter), arXiv 2509.10619.
 
