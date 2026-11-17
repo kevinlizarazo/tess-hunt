@@ -116,19 +116,22 @@ median baseline 2,554 d, minimum 355 d), the share of planets at a random phase 
    to `max_submultiple`, P/k is refined as the group's period is: if the epochs it adds, combined, show a dip of at
    least `dip_snr_min` that is as deep as the group's (within `depth_sigma`), the group is dropped. Under
    `period_min_days` that leaves the signal to slice A; at or above it, the P/k group is a candidate of its own, found
-   from the same dips. When no such dip shows, the group stands at P if P/k is under `period_min_days` or no P/k group
-   survives; a dip must be there for P/k to make P lose. But where P/k's added epochs were never observed, or are too
-   noisy to rule a dip out, a P/k group of the same dips at or above `period_min_days` survives too. The data then
-   allow both, and the shorter is emitted, with the longer periods of the same dips as its aliases. P/k no longer than
-   the duration isn't tried. `max_submultiple` reaches at least `period_max_days` / 10, so a 10 d planet makes no group
-   at any multiple up to the cap.
+   from the same dips. A dip must be there for P/k to drop the group at P: epochs never observed, or too noisy to rule
+   a dip out, leave it standing. P then stands alone if P/k is under `period_min_days` or no P/k group survives. But a
+   P/k group of the same dips at or above `period_min_days`, whose own added epochs the data can't rule on either,
+   survives beside it. The data then allow both, so the shorter is emitted and the group at P becomes one of its
+   aliases, the longer periods of the same dips. P/k no longer than the duration isn't tried. `max_submultiple`
+   reaches at least `period_max_days` / 10, so a 10 d planet makes no group at any multiple up to the cap.
 8. **Trains of the star's own dips.** A short signal's dips also line up at its prime multiples above
    `max_submultiple`, which no small k divides, and at half-multiples whose odd epochs fell in gaps (a 3 d train's
    dips 123 d apart group at 61.5 d). So for each member, the dips around it within `period_min_days` that lie on a
    train through it at its nearest dip's gap give a spacing g. For n from 1 to 3, s = span / N for N within one of
    n x span / g, where the span runs from the first member to the last. When every member sits on that s-train
    within `timing_tolerance` times the duration, the train's other epochs between the first and last member are
-   tested as P/k's are, unrefined, since the members pin them there; a dip as deep drops the group.
+   tested as P/k's are, unrefined, since the members pin them there; a dip as deep drops the group. A train that
+   keeps within the timing tolerance of P/k across the span, for k up to `max_submultiple`, is left to step 7, which
+   has judged P/k on all the data, refined: read only between the members, one unrelated dip near a member would
+   overrule it.
 9. **The statistic.** The combined depth over its red-noise error, over every epoch of the ephemeris with the box on
    data, at the best of `refine_steps` periods within `timing_tolerance` of the members' times. At each trial period an
    epoch more than `depth_sigma` deeper than the members' depth there is left out, so a deep outlier (an artefact, an
@@ -163,7 +166,7 @@ artefacts, groups tried, groups vetoed, groups dropped as multiples, the stronge
 - Where P/k's epochs were never observed, a planet at P is emitted at the shortest such P/k at or above
   `period_min_days`, with P among its aliases; the period is ambiguous there, and the aliases say so.
 - The train rule sees only trains whose dips pass `dip_snr_min` one by one and lie within `period_min_days` of a
-  member, three or fewer of them missing between found ones. A short-period signal too weak to give single dips, or
+  member, two or fewer of them missing between found ones. A short-period signal too weak to give single dips, or
   found only far from the group's members, can still put a group at a multiple above `max_submultiple`.
 
 ## Evidence
@@ -183,6 +186,7 @@ artefacts, groups tried, groups vetoed, groups dropped as multiples, the stronge
   - the data veto (spec 5.2): `test_a_period_that_predicts_a_dip_on_flat_data_is_vetoed`;
   - the shortest period (spec 5.2): `test_a_short_period_signal_makes_no_group_at_its_multiples`,
     `test_a_short_period_train_makes_no_group_at_its_prime_multiples` (3 d and 5 d planets),
+    `test_an_unrelated_dip_near_a_member_leaves_the_period_alone` (a stray dip 35 d before a 70 d transit),
     `test_the_longer_period_wins_when_the_half_period_epochs_are_flat` (and its half-period light curve flags the
     group as a multiple), `test_a_multiple_gives_way_to_its_shorter_period_group`,
     `test_the_period_is_the_shortest_the_data_allow` (a 110 d planet whose 55 d epochs went unobserved is emitted

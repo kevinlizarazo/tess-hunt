@@ -209,6 +209,20 @@ def test_a_short_period_train_makes_no_group_at_its_prime_multiples(cfg, period)
     assert search_dips(lc, 1.0, cfg, never).signals == []
 
 
+def test_an_unrelated_dip_near_a_member_leaves_the_period_alone(cfg):
+    # One deep dip 35 d before a transit sits on the 35 d train through the members, but flat data
+    # at 2485, an odd 35 d epoch past the last transit, show 70 d is no multiple of 35 d.
+    stray, flat = TIMES[1] - 35.0, TIMES[2] + 35.0
+    lc = make_lc(
+        sectors=sectors_for((*TIMES, stray, flat)),
+        noise_ppm=NOISE,
+        signals=[(P70, T70, SIX_HOURS, 1500e-6)],
+        seed=1,
+    )
+    result = search_dips(with_dips(lc, [stray], SIX_HOURS, 1500e-6), 1.0, cfg, never)
+    assert found(result.signals, P70, T70, SIX_HOURS)
+
+
 P2X, HALF = 69.88, 34.94
 
 

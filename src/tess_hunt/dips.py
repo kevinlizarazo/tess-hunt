@@ -343,6 +343,13 @@ def _train_periods(group: Group, train: np.ndarray, cfg: Mapping) -> list[float]
             periods |= {span / c for c in (cycles - 1, cycles, cycles + 1) if c >= 1}
     shorts = np.array(sorted(periods, reverse=True))
     shorts = shorts[shorts < cfg["period_min_days"]]
+    # A train that keeps within the timing tolerance of P/k across the span, for k up to
+    # max_submultiple, is P/k, which the k loop has judged on all the data, refined; read only
+    # between the members, one unrelated dip there would overrule it.
+    k = np.rint(group.period / shorts)
+    drift = np.abs(group.period / np.maximum(k, 1.0) - shorts) * span / shorts
+    submultiple = (k >= 2) & (k <= cfg["max_submultiple"]) & (drift <= tol)
+    shorts = shorts[~submultiple]
     # Only a train every member sits on can make the group its multiple.
     position = (epochs - epochs.min())[None, :] * group.period / shorts[:, None]
     on_train = np.all(np.abs(position - np.rint(position)) * shorts[:, None] <= tol, axis=1)
