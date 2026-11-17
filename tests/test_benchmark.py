@@ -808,10 +808,15 @@ def test_classify_dips_keeps_the_ways_of_recovery_apart():
     for aliases in ([(110.0,)], [()]):
         verdict = classify_dips(truth, [sig(55.0, sde=weak)], aliases, MATCH, LEVEL)
         assert verdict["recovered_as"] == "missed"
-    # A signal at the true period, below the level, is the truth's match; another signal's alias
-    # does not stand in for it.
+    # A weak match never stands in front of a strong one: not a weak signal at the true period
+    # before a strong group alias, nor a weak group alias before a strong harmonic.
     both = [sig(110.0, sde=weak), sig(55.0, rank=2)]
-    assert classify_dips(truth, both, [(), (110.0,)], MATCH, LEVEL)["recovered_as"] == "missed"
+    verdict = classify_dips(truth, both, [(), (110.0,)], MATCH, LEVEL)
+    assert (verdict["recovered_as"], verdict["group_alias_rank"]) == ("group_alias", 2)
+    assert not verdict["recovered"] and verdict["rank"] == 1
+    harmonic_first = [sig(220.0), sig(55.0, sde=weak, rank=2)]
+    verdict = classify_dips(truth, harmonic_first, [(), (110.0,)], MATCH, LEVEL)
+    assert verdict["recovered_as"] == "harmonic" and np.isnan(verdict["group_alias_period"])
     assert classify_dips(truth, [sig(70.0)], [(140.0,)], MATCH, LEVEL)["recovered_as"] == "missed"
 
 

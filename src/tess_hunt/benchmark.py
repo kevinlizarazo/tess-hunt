@@ -66,10 +66,11 @@ def classify_dips(
     engine emits a group at the shortest period the data allow and carries the longer periods of
     the same dips as its aliases (decision 0044), so a truth at one of those is not a miss.
 
-    `recovered_as` is "period" when classify recovers the truth; "group_alias" when no signal's
-    period matches it but an alias of a signal at or above the threshold does, by classify's own
-    period match; "harmonic" when only a harmonic matches, as classify's `alias`, at or above the
-    threshold; "missed" otherwise. `aliases` holds each signal's group's aliases, in the order of
+    `recovered_as` is "period" when classify recovers the truth; else "group_alias" when an alias of
+    a signal at or above the threshold matches it, by classify's own period match; else "harmonic"
+    when a signal at or above the threshold matches it at a harmonic, as classify's `alias`; else
+    "missed". Signals below the threshold take no part after the first test, so a weak match never
+    stands in front of a strong one. `aliases` holds each signal's group's aliases, in the order of
     `signals`."""
     found = classify(truth, signals, match_cfg, threshold)
     out = {
@@ -81,22 +82,19 @@ def classify_dips(
     }
     if found["recovered"]:
         return {**out, "recovered_as": "period"}
-    if found["rank"] and not found["alias"]:
-        # A signal at the true period but below the threshold: the truth's period was found, and
-        # no alias of another signal stands in for it.
-        return out
-    for s, periods in zip(signals, aliases, strict=True):
+    strong = [(s, a) for s, a in zip(signals, aliases, strict=True) if s.sde >= threshold]
+    for s, periods in strong:
         for period in periods:
             at = classify(truth, [replace(s, period=float(period))], match_cfg, threshold)
-            if at["rank"] and not at["alias"]:
+            if at["recovered"]:
                 return {
                     **out,
-                    "recovered_as": "group_alias" if at["recovered"] else "missed",
+                    "recovered_as": "group_alias",
                     "group_alias_period": float(period),
                     "group_alias_sde": s.sde,
                     "group_alias_rank": s.rank,
                 }
-    if found["alias"] and found["sde"] >= threshold:
+    if classify(truth, [s for s, _ in strong], match_cfg, threshold)["alias"]:
         return {**out, "recovered_as": "harmonic"}
     return out
 
@@ -393,9 +391,9 @@ def add_parser(sub) -> None:
         )
         mode.add_argument("--workers", type=int, default=8)
         mode.add_argument("--production", action="store_true")
-    # completeness builds on this module's injection pieces, and controls on completeness, so they are imported
-    # once this one has loaded.
-    from tess_hunt import completeness, controls
+    # completeness builds on this module's injection pieces, and calibration and controls on completeness, so
+    # they are imported once this one has loaded.
+    from tess_hunt import calibration, completeness, controls
 
     t = modes.add_parser(
         "triage-completeness",
@@ -423,7 +421,12 @@ def add_parser(sub) -> None:
     cal.add_argument(
         "--targets", type=Path, help="the targets the inject run searched (with --inject-run)"
     )
-    cal.add_argument("--mask-catalogs", type=Path, help="the snapshot the inject run masked with")
+    cal.add_argument(
+        "--mask-catalogs",
+        type=Path,
+        help="the snapshot the runs masked with; the controls' hosts' catalogued objects are "
+        "excluded from LEO-Vetter's input with it, as triage excludes them",
+    )
     cal.add_argument(
         "--controls-run", type=Path, help="an unscrambled longsearch run that searched controls"
     )
@@ -436,7 +439,7 @@ def add_parser(sub) -> None:
         "--catalogs", type=Path, required=True, help="the v2 snapshot to judge novelty with"
     )
     cal.add_argument("--criteria-triage", type=Path, required=True)
-    cal.set_defaults(func=completeness.cmd_triage_calibration)
+    cal.set_defaults(func=calibration.cmd_triage_calibration)
     x = modes.add_parser(
         "pixel-completeness",
         help="the pixel check on the known planets at their catalog ephemerides",

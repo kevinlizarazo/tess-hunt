@@ -7,11 +7,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from synthetic import make_lc, relaxed_b1, write_catalog_snapshot
+from synthetic import FAR_ARCHIVE, FAR_TOI, make_lc, relaxed_b1, write_catalog_snapshot
 
 from tess_hunt import longsearch, triage
 from tess_hunt.benchmark import DIPS_PERIOD_EDGES, ENGINES, PERIOD_EDGES, injection_job
-from tess_hunt.catalogs import KNOWN_COLUMNS, snapshot_inputs
+from tess_hunt.calibration import STAR_SEARCH_COLUMNS
+from tess_hunt.catalogs import BJD_OFFSET, KNOWN_COLUMNS, snapshot_inputs
 from tess_hunt.checks import failed, inconclusive, passed
 from tess_hunt.cli import main
 from tess_hunt.completeness import replay_job, summarise
@@ -578,6 +579,13 @@ B1_THRESHOLD_RUN = "20261117T010000Z-threshold-abc-6"
 B1_TRIAGE_RUN = "20261117T020000Z-triage-abc-7"
 CONTROLS_RUN = "20261117T030000Z-longsearch-abc-8"
 RULE = {"artefact_window_days": 0.3, "artefact_p": 1e-4}
+# Slice B's period bins, then the injections below the first edge and at or past the last.
+SLICE_B_PERIOD_BINS = [
+    *(str(i) for i in pd.IntervalIndex.from_breaks(DIPS_PERIOD_EDGES, closed="left")),
+    f"< {DIPS_PERIOD_EDGES[0]:g}",
+    f">= {DIPS_PERIOD_EDGES[-1]:g}",
+]
+LEAD = 410399327
 
 
 @pytest.fixture(scope="module")
@@ -758,8 +766,11 @@ def test_calibration_mode_judges_recovered_injections_under_a_named_file(
     [given] = seen["search"]
     assert given["flagged"] == longsearch.flagged_bins(slice_b[2], 0.3)
     assert given["cameras"] == dict.fromkeys(range(1, 9), CAMERA)
-    edges = pd.IntervalIndex.from_breaks(DIPS_PERIOD_EDGES, closed="left")
-    assert list(pd.read_csv(run / "by_period.csv")["bin"]) == [str(i) for i in edges]
+    assert list(pd.read_csv(run / "by_period.csv")["bin"]) == SLICE_B_PERIOD_BINS
+    # Nothing of the star's own groups: no search counts or top statistic, and no top signal where
+    # nothing matched the injection.
+    assert not set(STAR_SEARCH_COLUMNS) & set(rows.columns)
+    assert rows.loc[1, "rank"] == 0 and rows.loc[1, ["found_period", "sde"]].isna().all()
     provenance = json.loads((run / "provenance.json").read_text())
     named = load_criteria(tmp_path / "triage-b1-draft.toml")
     assert provenance["production"] is False and provenance["inject_run"] == B1_INJECT_RUN
@@ -776,29 +787,63 @@ def test_calibration_mode_refuses_production(tmp_path, monkeypatch, slice_b):
     assert not runs_of(tmp_path, "benchmark-triage-calibration") and not seen["leo"]
 
 
+def without_flag(argv: list[str], flag: str) -> list[str]:
+    i = argv.index(flag)
+    return argv[:i] + argv[i + 2 :]
+
+
+def lead_injected(tmp: Path, argv: list[str]) -> list[str]:
+    path = tmp / "data/runs" / B1_INJECT_RUN / "injections.csv"
+    rows = pd.read_csv(path)
+    lead = pd.DataFrame([{"tic": LEAD, "injection": 0, "status": "no_draw"}])
+    pd.concat([rows, lead]).to_csv(path, index=False)
+    return argv
+
+
+def other_controls_criteria(tmp: Path, argv: list[str], monkeypatch) -> list[str]:
+    """A controls run beside the inject run, searched under another criteria file."""
+    control_argv, _ = controls_run(tmp, monkeypatch, masks=tmp / "masks")
+    return [
+        *argv,
+        *control_argv[control_argv.index("--controls-run") : control_argv.index("--catalogs")],
+    ]
+
+
 @pytest.mark.parametrize(
     ("change", "message"),
     [
         (
-            lambda tmp: edit_json(
-                tmp / "data/runs" / B1_INJECT_RUN / "provenance.json",
-                lambda p: p.pop("search_code_sha256"),
+            lambda tmp, argv, _: (
+                edit_json(
+                    tmp / "data/runs" / B1_INJECT_RUN / "provenance.json",
+                    lambda p: p.pop("search_code_sha256"),
+                )
+                or argv
             ),
             "records no search code hash",
         ),
         (
-            lambda tmp: pd.DataFrame(columns=longsearch.ARTEFACT_COLUMNS).to_parquet(
-                tmp / "data/runs" / ARTEFACTS_RUN / "artefacts.parquet"
+            lambda tmp, argv, _: (
+                pd.DataFrame(columns=longsearch.ARTEFACT_COLUMNS).to_parquet(
+                    tmp / "data/runs" / ARTEFACTS_RUN / "artefacts.parquet"
+                )
+                or argv
             ),
             f"{ARTEFACTS_RUN}/artefacts.parquet is not the artefact file {B1_INJECT_RUN} read",
         ),
+        (
+            lambda tmp, argv, _: without_flag(argv, "--targets"),
+            "--inject-run needs --targets and --mask-catalogs",
+        ),
+        (lambda tmp, argv, _: lead_injected(tmp, argv), f"holds TIC {LEAD}"),
+        (other_controls_criteria, "ran other search criteria"),
     ],
 )
 def test_calibration_mode_refuses_an_inject_run_it_cannot_replay(
     tmp_path, monkeypatch, slice_b, change, message
 ):
     argv, _ = setup_b(tmp_path, monkeypatch, slice_b, "triage-calibration")
-    change(tmp_path)
+    argv = change(tmp_path, argv, monkeypatch)
     with pytest.raises(SystemExit, match=message):
         main(argv)
     assert not runs_of(tmp_path, "benchmark-triage-calibration")
@@ -813,8 +858,7 @@ def test_triage_completeness_replays_a_slice_b_inject_run(tmp_path, monkeypatch,
     assert given["flagged"] == longsearch.flagged_bins(slice_b[2], 0.3)
     rows = pd.read_csv(run / "rows.csv").set_index("injection")
     assert rows.loc[0, "replay"] == "ok"
-    edges = pd.IntervalIndex.from_breaks(DIPS_PERIOD_EDGES, closed="left")
-    assert list(pd.read_csv(run / "by_period.csv")["bin"]) == [str(i) for i in edges]
+    assert list(pd.read_csv(run / "by_period.csv")["bin"]) == SLICE_B_PERIOD_BINS
     provenance = json.loads((run / "provenance.json").read_text())
     assert provenance["inputs"]["artefacts"]["sha256"] == sha256_file(
         tmp_path / "data/runs" / ARTEFACTS_RUN / "artefacts.parquet"
@@ -832,14 +876,31 @@ def test_slice_a_triage_completeness_keeps_its_period_edges(tmp_path, monkeypatc
     assert f"recovered at SDE {LEVEL:.2f} or above" in (run / "summary.md").read_text()
 
 
-def controls_run(tmp_path, monkeypatch) -> tuple[list[str], list]:
+INNER = Ephemeris(9.9, 1326.0, 2.0 / 24.0)
+
+
+def control_masks(path: Path) -> Path:
+    """The host's catalogued objects: the 45 d control twice (TOI and archive, a period apart in
+    the third decimal) and an inner 9.9 d planet."""
+    toi = {**FAR_TOI, "TIC ID": 7, "TOI": 70.01, "Period (days)": 45.0}
+    toi |= {"Epoch (BJD)": 2458330.0, "Duration (hours)": 4.8}
+    inner = {**toi, "TOI": 72.01, "Period (days)": INNER.period}
+    inner |= {"Epoch (BJD)": INNER.t0 + BJD_OFFSET, "Duration (hours)": INNER.duration * 24.0}
+    archive = {**FAR_ARCHIVE, "pl_name": "Host b", "tic_id": "TIC 7", "pl_orbper": 45.01}
+    archive |= {"pl_tranmid": 2458330.0, "pl_trandur": 4.8}
+    return write_catalog_snapshot(path, toi_rows=[toi, inner], archive_rows=[archive])
+
+
+def controls_run(tmp_path, monkeypatch, masks: Path | None = None) -> tuple[list[str], list]:
     """An unscrambled longsearch run that searched two controls on one host, which is also a sample
-    star with a group of its own; the calibration mode's argv, and what LEO-Vetter was given."""
+    star with a group of its own; the calibration mode's argv, and what LEO-Vetter was given. The
+    run masked with `masks`, by default control_masks'."""
     data = tmp_path / "data"
     monkeypatch.setenv("TESS_HUNT_DATA", str(data))
     host = {**STAR, "tic": 7}
     lc = data / "lc" / "7.npz"
     make_lc(sectors=(1, 2, 3), tic=7, seed=5).save(lc)
+    masks = masks or control_masks(tmp_path / "control-masks")
     criteria = relaxed_b1(tmp_path)
     planets = tmp_path / "known_long_planets.csv"
     pd.DataFrame(
@@ -858,7 +919,11 @@ def controls_run(tmp_path, monkeypatch) -> tuple[list[str], list]:
             "scramble": None,
             "threshold": None,
             "criteria": [{"file": str(criteria), "sha256": load_criteria(criteria).sha256}],
-            "inputs": {"controls": file_entry(planets), "control_targets": file_entry(hosts)},
+            "inputs": {
+                "controls": file_entry(planets),
+                "control_targets": file_entry(hosts),
+                **snapshot_entries(masks),
+            },
         },
     )
 
@@ -899,7 +964,7 @@ def controls_run(tmp_path, monkeypatch) -> tuple[list[str], list]:
             {"toi": "71.01", "tic": 7, "period": 80.0, "required": False, **missed},
         ]
     ).to_csv(run / "controls.csv", index=False)
-    snap = v2_snapshot(tmp_path / "snap", host, 45.0, 1330.0)
+    snap = v2_snapshot(tmp_path / "controls-snap", host, 45.0, 1330.0)
     seen = []
 
     def fake_leo(lc, star, eph, others, exclude, crit_detrend, crit_triage, fa_only=False):
@@ -910,7 +975,8 @@ def controls_run(tmp_path, monkeypatch) -> tuple[list[str], list]:
     monkeypatch.setattr(triage, "leo_flux", fake_leo)
     monkeypatch.chdir(ROOT)
     argv = ["benchmark", "triage-calibration", "--controls-run", str(run)]
-    argv += ["--control-targets", str(hosts), "--catalogs", str(snap), "--workers", "1"]
+    argv += ["--control-targets", str(hosts), "--mask-catalogs", str(masks)]
+    argv += ["--catalogs", str(snap), "--workers", "1"]
     argv += ["--criteria-triage", str(ROOT / "criteria" / "triage-v1.toml")]
     return argv, seen
 
@@ -920,10 +986,18 @@ def test_calibration_mode_judges_recovered_controls_on_their_own_rows(tmp_path, 
     assert main(argv) == 0
     [run] = runs_of(tmp_path, "benchmark-triage-calibration")
     # The recovered control's own signal, with the host's other control signal at or above the
-    # level dropped, and nothing excluded: the run searched it with masks off.
+    # level dropped.
     [judged] = seen
     assert (judged["eph"].period, judged["tic"]) == (45.0, 7)
-    assert [o.period for o in judged["others"]] == [60.0] and not judged["exclude"].any()
+    assert [o.period for o in judged["others"]] == [60.0]
+    # As triage would: the inner planet's transits excluded, the control's own two catalog entries
+    # kept.
+    time = LightCurve.load(tmp_path / "data" / "lc" / "7.npz").time
+    width = load_criteria(ROOT / "criteria" / "search-b1.toml")["detrend"]["known_mask_width"]
+    inner = in_transit(time, INNER, width)
+    assert inner.any() and np.array_equal(judged["exclude"], inner)
+    own = in_transit(time, Ephemeris(45.0, 1330.0, 0.2))
+    assert own.any() and not (judged["exclude"] & own).any()
     table = pd.read_csv(run / "controls.csv", dtype={"toi": str}).set_index("toi")
     assert table.loc["70.01", "judged"] == "ok" and pd.isna(table.loc["71.01", "judged"])
     assert (table.loc["70.01", "leo_flux"], table.loc["70.01", "fa_failed"]) == ("fail", "MES")
@@ -953,6 +1027,22 @@ def edit_controls_run(change):
             lambda tmp: make_lc(sectors=(1, 2, 3), tic=7, seed=6).save(tmp / "data/lc/7.npz"),
             r"light curves of 1 controls run star differ .*\[7\]",
         ),
+        (
+            edit_controls_run(lambda p: p["criteria"][0].update(sha256="0" * 64)),
+            "the search criteria file changed since",
+        ),
+        (
+            lambda tmp: (tmp / "control-masks" / "toi.csv").write_text("TIC ID\n1\n"),
+            "--mask-catalogs differs from the snapshot the controls run masked with",
+        ),
+        (
+            lambda tmp: (
+                pd.read_csv(tmp / "data/runs" / CONTROLS_RUN / "controls.csv")
+                .assign(tic=LEAD)
+                .to_csv(tmp / "data/runs" / CONTROLS_RUN / "controls.csv", index=False)
+            ),
+            f"holds TIC {LEAD}",
+        ),
     ],
 )
 def test_calibration_mode_refuses_a_controls_run_it_cannot_judge(
@@ -962,4 +1052,12 @@ def test_calibration_mode_refuses_a_controls_run_it_cannot_judge(
     change(tmp_path)
     with pytest.raises(SystemExit, match=message):
         main(argv)
+    assert not runs_of(tmp_path, "benchmark-triage-calibration") and not seen
+
+
+@pytest.mark.parametrize("flag", ["--control-targets", "--mask-catalogs"])
+def test_calibration_mode_needs_the_controls_runs_inputs(tmp_path, monkeypatch, flag):
+    argv, seen = controls_run(tmp_path, monkeypatch)
+    with pytest.raises(SystemExit, match="--controls-run needs --control-targets and --mask"):
+        main(without_flag(argv, flag))
     assert not runs_of(tmp_path, "benchmark-triage-calibration") and not seen

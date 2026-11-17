@@ -4,27 +4,29 @@ Given a trial's run directories, it writes CSV tables and a short summary.md to 
 
 - injection recovery by injected period (slice B's edges) and radius, with the ways a dips search
   recovers a planet kept apart (benchmark.classify_dips): at the injected period, at an alias of the
-  group, only at a harmonic; and the injections the draw refused (--inject);
+  group, only at a harmonic; rows for injections outside the edges; and the injections the draw
+  refused (--inject);
 - each control's recovery, statistic and rank, and whether every required control was recovered at
   its period (--controls-run with --controls);
 - the false groups in a scrambled run: their count, top statistic and quantiles, with the stars
   searched and the dips the artefact rule dropped (--scrambled);
-- dips found and dropped as artefacts per star, the flagged bins per sector, camera and grid, dips
-  per star and the camera spread (--pass1);
+- dips found and dropped as artefacts per star, the flagged bins per sector, camera and grid, and
+  the camera spread of every star the run searched (--pass1, with its targets in --targets);
 - seconds per star from each run's own start and end, and the peak RSS in a /usr/bin/time -v log
   (--time-log);
-- the red-noise factors per box width on a sample of the scrambled run's stars, scrambled as that run
-  scrambled them (--sample-stars, with --targets and --catalogs).
+- the red-noise factors per box width on a sample of the scrambled run's stars, on the light curve
+  its search grouped dips on: scrambled with the run's seed, the artefact rule's boxes taken out
+  (--sample-stars, with its targets in --targets and --catalogs).
 
 Slice B's values are chosen on injections, the positive controls and scrambled light curves, never on
 the unscrambled sample's groups or pairs, and never on TIC 410399327 (design 4.4). So the script
-refuses an unscrambled longsearch run that holds groups unless it is the controls run, of which it
+refuses an unscrambled longsearch run that grouped its dips unless it is the controls run, of which it
 reads only the controls' rows, and refuses a calibration set that holds TIC 410399327. A pass-1 run
 over the whole sample holds single dips only, which the calibration may read.
 
 Not a production tool. From the repository root:
     uv run python benchmarks/longsearch_calibration.py --inject RUN --scrambled RUN --pass1 RUN \
-        --controls-run RUN --controls benchmarks/known_long_planets.csv --out DIR
+        --controls-run RUN --controls benchmarks/known_long_planets.csv --targets FILE --out DIR
 A RUN is a run directory or a run id under $TESS_HUNT_DATA/runs.
 """
 
@@ -33,6 +35,7 @@ import datetime as dt
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -46,20 +49,25 @@ from tess_hunt.benchmark import (
     classify_dips,
     md_table,
 )
+from tess_hunt.calibration import refuse_lead, without_star_search
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs
 from tess_hunt.config import Criteria, load_criteria, runs_dir
-from tess_hunt.dips import Dip, red_noise_factors, trial_durations
+from tess_hunt.dips import Dip, find_dips, red_noise_factors, trial_durations
 from tess_hunt.ephemeris import Ephemeris
+from tess_hunt.lightcurve import LightCurve
 from tess_hunt.pool import run_jobs
 from tess_hunt.provenance import git_state, repo_root, scrub, sha256_file
 from tess_hunt.search import Signal
 
-# The lead: left out of every calibration set (design 4.4).
-LEAD = 410399327
 QUANTILES = (0.5, 0.9, 0.99)
 # argparse's default for --workers in longsearch and benchmark inject.
 DEFAULT_WORKERS = 8
-RED_NOISE_COLUMNS = ["tic", "status", "error", "sector", "width_hours", "factor"]
+RED_NOISE_COLUMNS = ["tic", "status", "error", "dips_dropped", "sector", "width_hours", "factor"]
+
+
+def grouped(provenance: dict) -> bool:
+    # A longsearch run that ran pass 3 counts its signals in its summary.
+    return "signals" in (provenance.get("summary") or {})
 
 
 def open_run(value: str, role: str) -> tuple[Path, dict]:
@@ -75,22 +83,16 @@ def open_run(value: str, role: str) -> tuple[Path, dict]:
     if stage == "benchmark-inject":
         return path, provenance
     scrambled = provenance.get("scramble") is not None
-    groups = (path / "signals.parquet").exists()
-    if role == "scrambled" and not (scrambled and groups):
+    if role == "scrambled" and not (scrambled and grouped(provenance)):
         raise SystemExit(f"--scrambled {name} is not a scrambled run that grouped its dips")
     if role == "controls-run" and (scrambled or "controls" not in provenance["inputs"]):
         raise SystemExit(f"--controls-run {name} is not an unscrambled run that searched controls")
-    if role == "pass1" and groups and not scrambled:
+    if role == "pass1" and grouped(provenance) and not scrambled:
         raise SystemExit(
             f"--pass1 {name} holds the unscrambled sample's groups, which the calibration never "
             "reads; give a --dips-only run"
         )
     return path, provenance
-
-
-def refuse_lead(tics, name: str) -> None:
-    if LEAD in {int(t) for t in tics}:
-        raise SystemExit(f"{name} holds TIC {LEAD}, which every calibration set leaves out")
 
 
 def criteria_of(provenance: dict, given: list[Path]) -> Criteria:
@@ -108,6 +110,17 @@ def criteria_of(provenance: dict, given: list[Path]) -> Criteria:
     )
 
 
+def targets_of(provenance: dict, given: list[Path], use: str) -> Path:
+    """The one of `given` whose sha256 is the targets file the run read."""
+    want = provenance["inputs"].get("targets", {}).get("sha256")
+    for path in given:
+        if path.is_file() and sha256_file(path) == want:
+            return path
+    raise SystemExit(
+        f"{use} reads the targets {provenance['run_id']} read; give that file with --targets"
+    )
+
+
 def quantiles(values, prefix: str = "") -> dict:
     values = pd.Series(values, dtype=float).dropna()
     out = {f"{prefix}n": len(values)}
@@ -119,8 +132,14 @@ def quantiles(values, prefix: str = "") -> dict:
 
 def recovery_by(ok: pd.DataFrame, column: str, edges, run: str) -> pd.DataFrame:
     """Searched injections per bin of `column`, counted by how the search recovered them, with each
-    way's share."""
-    bins = pd.cut(ok[column], edges, right=False).cat.rename_categories(str)
+    way's share; the last two rows hold those below the first edge and at or past the last."""
+    lo, hi = edges[0], edges[-1]
+    inside = pd.cut(ok[column], edges, right=False).cat.rename_categories(str)
+    outside = [f"< {lo:g}", f">= {hi:g}"]
+    labels = np.where(
+        ok[column] < lo, outside[0], np.where(ok[column] >= hi, outside[1], inside.astype(str))
+    )
+    bins = pd.Categorical(labels, categories=[*inside.cat.categories, *outside])
     ways = pd.Categorical(ok["recovered_as"], categories=RECOVERED_AS)
     counts = ok.groupby([bins, ways], observed=False).size().unstack(fill_value=0)
     table = counts.reindex(columns=list(RECOVERED_AS), fill_value=0).astype(int)
@@ -209,7 +228,7 @@ def controls(
                 "group_alias_period": verdict["group_alias_period"],
             }
         )
-    table = pd.DataFrame(rows)
+    table = without_star_search(pd.DataFrame(rows))
     required = table[table["required"]]
     missed = required[required["recovered_as"] != "period"]
     answer = (
@@ -222,7 +241,8 @@ def controls(
         "",
         f"{len(table)} controls, {len(required)} required, held to a statistic of {level:g}. "
         f"Every required control recovered at its period: {answer}. `sde` is the matched "
-        "signal's statistic and `rank` its rank on the star (0: no signal matched).",
+        "signal's statistic and `rank` its rank on the star (0: no signal matched, and nothing "
+        "of the star's own groups is shown).",
         "",
         md_table(table.drop(columns="run")),
         "",
@@ -248,15 +268,29 @@ def sample_stars(path: Path) -> pd.DataFrame:
     return stars[~stars["control"].astype(bool)]
 
 
-def camera_spread(dips: pd.DataFrame, run: str) -> pd.DataFrame:
-    """Stars with a dip per sector and camera; camera 0 is where tess-point placed none."""
-    spread = dips.groupby(["sector", "camera"])["tic"].nunique().rename("stars").reset_index()
-    spread.insert(0, "run", run)
-    return spread
+def camera_spread(tics: list[int], targets: Path, run: str) -> pd.DataFrame:
+    """Stars per sector and camera, over the sectors MAST listed for each star when the sample was
+    drawn (targets' `sectors`), each placed by tess-point as the run placed it: camera 0 where it
+    places the star in none."""
+    rows = pd.read_parquet(targets).set_index("tic").loc[tics].reset_index()
+    placed = longsearch.cameras(rows.to_dict("records"))
+    spread = Counter(
+        (int(s), placed.get(int(r.tic), {}).get(int(s), longsearch.UNPLACED))
+        for r in rows.itertuples()
+        for s in str(r.sectors).split(",")
+        if s.strip()
+    )
+    table = pd.DataFrame(
+        [{"sector": s, "camera": c, "stars": n} for (s, c), n in sorted(spread.items())],
+        columns=["sector", "camera", "stars"],
+    )
+    table.insert(0, "run", run)
+    return table
 
 
-def pass1(path: Path, provenance: dict) -> tuple[dict[str, pd.DataFrame], list[str]]:
+def pass1(path: Path, provenance: dict, given: list[Path]) -> tuple[dict, list[str]]:
     run = path.name
+    targets = targets_of(provenance, given, "--pass1's camera spread")
     window = provenance["artefacts"]["artefact_window_days"]
     dips = pd.read_parquet(path / "dips.parquet")
     dips = dips[~dips["control"].astype(bool)].reset_index(drop=True)
@@ -264,8 +298,9 @@ def pass1(path: Path, provenance: dict) -> tuple[dict[str, pd.DataFrame], list[s
     dips["dropped"] = dropped_dips(dips, artefacts, window)
     ok = sample_stars(path)
     ok = ok[ok["status"] == "ok"]
-    found = dips.groupby("tic").size().reindex(ok["tic"].astype(int), fill_value=0)
-    gone = dips.groupby("tic")["dropped"].sum().reindex(ok["tic"].astype(int), fill_value=0)
+    tics = [int(t) for t in ok["tic"]]
+    found = dips.groupby("tic").size().reindex(tics, fill_value=0)
+    gone = dips.groupby("tic")["dropped"].sum().reindex(tics, fill_value=0)
     per_star = pd.DataFrame(
         [
             {"run": run, "per_star": "dips", "total": int(found.sum()), **quantiles(found)},
@@ -274,7 +309,7 @@ def pass1(path: Path, provenance: dict) -> tuple[dict[str, pd.DataFrame], list[s
     )
     bins = artefacts.groupby(["grid", "sector", "camera"]).size().rename("bins").reset_index()
     bins.insert(0, "run", run)
-    spread = camera_spread(dips, run)
+    spread = camera_spread(tics, targets, run)
     by_camera = spread.groupby("camera")["stars"].sum().rename("star_sectors").reset_index()
     source = provenance["artefacts"].get("run_id", run)
     lines = [
@@ -290,8 +325,9 @@ def pass1(path: Path, provenance: dict) -> tuple[dict[str, pd.DataFrame], list[s
         + ", ".join(f"grid {g}: {n}" for g, n in bins.groupby("grid")["bins"].sum().items())
         + ".",
         "",
-        "Star-sectors with a dip per camera (camera 0: tess-point placed the star in no camera "
-        "that sector; each sector's in camera_spread.csv):",
+        "Star-sectors per camera, over every star searched and each sector MAST listed for it "
+        "(camera 0: tess-point places the star in no camera that sector; each sector's in "
+        "camera_spread.csv):",
         "",
         md_table(by_camera),
         "",
@@ -355,7 +391,7 @@ def timing(runs: list[tuple[str, Path, dict]]) -> tuple[dict[str, pd.DataFrame],
         else:
             # Every star the run searched, control hosts too.
             stars = len(pd.read_parquet(path / "stars.parquet", columns=["tic"]))
-            passes = "1" if not (path / "signals.parquet").exists() else "1 and 3"
+            passes = "1 and 3" if grouped(provenance) else "1"
         row = {"run": path.name, "role": role, "passes": passes, "stars": stars}
         start, end = provenance.get("started_at"), provenance.get("ended_at")
         if start is None or end is None or not stars:
@@ -409,23 +445,43 @@ def peak_rss(log: Path) -> tuple[dict[str, pd.DataFrame], list[str]]:
     return {"memory": table}, lines
 
 
+def grouping_light_curve(prepared, cfg: dict, artefacts: dict) -> tuple[LightCurve, int]:
+    """The light curve dips.search_dips groups dips on, and how many dips the artefact rule
+    dropped: the prepared one with the dropped dips' boxes taken out, sorted by time as its boxes
+    sort it, as search_dips does before its first pass."""
+    binned = prepared.binned
+    rule = longsearch.artefact_rule(
+        artefacts["flagged"], artefacts["cameras"], artefacts["window"], prepared.real
+    )
+    gone = np.zeros(len(binned.time), dtype=bool)
+    dropped = 0
+    for dip in find_dips(binned, trial_durations(cfg), cfg):
+        if rule(dip):
+            dropped += 1
+            gone |= np.abs(binned.time - dip.t) < 0.5 * dip.duration
+    kept = binned.select(~gone)
+    return kept.select(np.argsort(kept.time, kind="stable")), dropped
+
+
 def red_noise_job(job: dict) -> list[dict]:
     """A sample star prepared as its scrambled run searched it, and each sector's red-noise factor
-    at each box width."""
+    at each box width on the light curve the search grouped dips on."""
     tic = int(job["star"]["tic"])
     try:
         row, prepared = longsearch.prepare(job)
+        if prepared is None:
+            return [{"tic": tic, "status": row["status"]}]
+        cfg = job["search"]
+        lc, dropped = grouping_light_curve(prepared, cfg, job["artefacts"])
+        widths = trial_durations(cfg)
+        factors = red_noise_factors(lc, widths, cfg["red_noise_clip_sigma"])
     except Exception as exc:  # one bad star must not stop the table; it is recorded
         return [{"tic": tic, "status": "error", "error": scrub(f"{type(exc).__name__}: {exc}")}]
-    if prepared is None:
-        return [{"tic": tic, "status": row["status"]}]
-    cfg = job["search"]
-    widths = trial_durations(cfg)
-    factors = red_noise_factors(prepared.binned, widths, cfg["red_noise_clip_sigma"])
     return [
         {
             "tic": tic,
             "status": "ok",
+            "dips_dropped": dropped,
             "sector": sector,
             "width_hours": float(w * 24.0),
             "factor": float(f),
@@ -439,12 +495,10 @@ def red_noise(
     path: Path, provenance: dict, args, given: list[Path]
 ) -> tuple[dict[str, pd.DataFrame], list[str]]:
     """Each box width's red-noise factors on --sample-stars of the scrambled run's searched stars,
-    drawn with --seed, scrambled with the run's own seed (Task 3's ruling on concern 2)."""
+    drawn with --seed, each scrambled with the run's own seed and with the run's artefact bins
+    applied, so the factors are the ones its search used (Task 3's ruling on concern 2)."""
     run = path.name
-    if args.targets is None or args.catalogs is None:
-        raise SystemExit("--sample-stars needs --targets and --catalogs, as the scrambled run read")
-    if sha256_file(args.targets) != provenance["inputs"]["targets"]["sha256"]:
-        raise SystemExit(f"--targets is not the targets file {run} read")
+    targets_file = targets_of(provenance, args.targets, "--sample-stars")
     for name, file in snapshot_inputs(args.catalogs).items():
         if provenance["inputs"].get(name, {}).get("sha256") != sha256_file(file):
             raise SystemExit(f"--catalogs is not the snapshot {run} masked with ({name})")
@@ -453,16 +507,20 @@ def red_noise(
     ok = ok[ok["status"] == "ok"].sort_values("tic")
     n = min(args.sample_stars, len(ok))
     picks = ok.iloc[np.sort(np.random.default_rng(args.seed).choice(len(ok), n, replace=False))]
-    targets = pd.read_parquet(args.targets).set_index("tic")
+    targets = pd.read_parquet(targets_file).set_index("tic")
+    stars = [{**targets.loc[int(r.tic)].to_dict(), "tic": int(r.tic)} for r in picks.itertuples()]
+    placed = longsearch.cameras(stars)
+    window = provenance["artefacts"]["artefact_window_days"]
+    flagged = longsearch.flagged_bins(pd.read_parquet(path / "artefacts.parquet"), window)
     known = load_known(args.catalogs)
     detrend_cfg = crit["detrend"]
     jobs = [
         {
-            "star": {**targets.loc[int(r.tic)].to_dict(), "tic": int(r.tic)},
+            "star": star,
             "control": False,
             "known": known_ephemerides(
                 known,
-                int(r.tic),
+                star["tic"],
                 detrend_cfg["fallback_duration_days"],
                 tuple(detrend_cfg["mask_sources"]),
             ),
@@ -472,16 +530,20 @@ def red_noise(
             # A light curve refetched since the run is refused, not read in its place.
             "check_baseline": True,
             "baseline_sha256": r.lc_sha256,
-            "cameras": {},
+            "artefacts": {
+                "flagged": flagged,
+                "cameras": placed.get(star["tic"], {}),
+                "window": window,
+            },
         }
-        for r in picks.itertuples()
+        for star, r in zip(stars, picks.itertuples(), strict=True)
     ]
     batches = run_jobs(red_noise_job, jobs, args.workers)
     rows = pd.DataFrame([row for batch in batches for row in batch], columns=RED_NOISE_COLUMNS)
     factors = rows[rows["status"] == "ok"].drop(columns="error")
     dips = pd.read_parquet(path / "dips.parquet", columns=["tic", "sector"])
     per_sector = dips.groupby(["tic", "sector"]).size().rename("n_dips").reset_index()
-    factors = factors.astype({"tic": int, "sector": int}).merge(
+    factors = factors.astype({"tic": int, "sector": int, "dips_dropped": int}).merge(
         per_sector, on=["tic", "sector"], how="left"
     )
     factors["n_dips"] = factors["n_dips"].fillna(0).astype(int)
@@ -499,7 +561,8 @@ def red_noise(
         f"## Red-noise factors (`{run}`)",
         "",
         f"{read} of {n} sampled stars read (seed {args.seed}), each scrambled with the run's seed "
-        f"{provenance['scramble']} and prepared as it searched them; not read: "
+        f"{provenance['scramble']} and prepared as it searched them, the boxes of the dips the "
+        "artefact rule drops taken out as its search takes them out; not read: "
         f"{', '.join(f'{k} {v}' for k, v in skipped.items()) or 'none'}. One row per box width over "
         "every star-sector; red_noise_factors.csv has each with the dips the run found there.",
         "",
@@ -523,18 +586,24 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
         default=[],
         help="a search criteria file a run read, when the one it names has changed; repeatable",
     )
+    p.add_argument(
+        "--targets",
+        type=Path,
+        action="append",
+        default=[],
+        help="a targets file the pass-1 or scrambled run read; repeatable",
+    )
     p.add_argument("--time-log", type=Path, help="a /usr/bin/time -v log of one of the runs")
     p.add_argument("--sample-stars", type=int, default=0, help="stars for the red-noise factors")
     p.add_argument("--seed", type=int, default=7, help="the seed of the red-noise sample")
-    p.add_argument("--targets", type=Path, help="the targets the scrambled run read")
     p.add_argument("--catalogs", type=Path, help="the snapshot the scrambled run masked with")
     p.add_argument("--workers", type=int, default=1)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args(argv)
     if args.controls_run and args.controls is None:
         p.error("--controls-run needs --controls")
-    if args.sample_stars and not args.scrambled:
-        p.error("--sample-stars reads the --scrambled run's stars")
+    if args.sample_stars and not (args.scrambled and args.catalogs):
+        p.error("--sample-stars reads the --scrambled run's stars, masked with --catalogs")
     return args
 
 
@@ -575,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
     if "scrambled" in opened:
         parts.append(scrambled(*opened["scrambled"]))
     if "pass1" in opened:
-        parts.append(pass1(*opened["pass1"]))
+        parts.append(pass1(*opened["pass1"], args.targets))
     parts.append(timing(runs))
     if args.time_log:
         parts.append(peak_rss(args.time_log))
