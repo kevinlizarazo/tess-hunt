@@ -11,6 +11,7 @@ from synthetic import make_lc, relaxed_b1, relaxed_criteria, write_catalog_snaps
 
 from tess_hunt import longsearch
 from tess_hunt.benchmark import (
+    DIPS_PERIOD_EDGES,
     SNR_EDGES,
     completeness,
     completeness_map,
@@ -20,6 +21,7 @@ from tess_hunt.benchmark import (
 )
 from tess_hunt.cli import main
 from tess_hunt.config import load_criteria
+from tess_hunt.detrend import detrend
 from tess_hunt.ephemeris import Ephemeris, transit_times_in_data
 from tess_hunt.inject import draw
 from tess_hunt.provenance import sha256_file
@@ -663,15 +665,21 @@ def test_dips_engine_injects_log_uniform_periods_with_three_transits(tmp_path):
     crit = load_criteria(relaxed_b1(tmp_path)).values
     large = {"inject_rp_min_rearth": 8.0, "inject_rp_max_rearth": 10.0}
     crit = {**crit, "benchmark": {**crit["benchmark"], **large}}
-    # Seed 13 draws two planets whose transits all fall clear of the sector edges. Seed 11 draws one
-    # whose first transit sits in the gap between sectors 1 and 2: on data by the draw's count, but
-    # the search sees two whole transits.
-    rows = injection_job((SUN, path, [], crit, ["dips"], 2, 13, None, LEVEL, NO_ARTEFACTS))
+    # A transit is on data when min_coverage of its box is, on the detrended light curve binned as
+    # the search reads it. Each of these has three transits by transit_times_in_data's count, but
+    # one the search never sees whole: in the gap between sectors 1 and 2, or in the half day
+    # detrend cuts before sector 5's mid-sector gap.
+    covered = longsearch.covered_transits(detrend(lc, crit["detrend"]), crit["search"])
+    for partial in (Ephemeris(72.559, 1352.337, 0.305), Ephemeris(88.5, 1358.699, 0.156)):
+        assert len(transit_times_in_data(lc.time, partial)) == 3 and covered(partial) == 2
+    # Seed 11 drew the first of them as its second injection while the draw counted transit times;
+    # held to the search's rule, it draws another, which the search recovers.
+    rows = injection_job((SUN, path, [], crit, ["dips"], 2, 11, None, LEVEL, NO_ARTEFACTS))
     assert [(r["status"], r["engine"]) for r in rows] == [("ok", "dips")] * 2
     for r in rows:
         assert 40.0 <= r["inj_period"] <= 300.0
         truth = Ephemeris(r["inj_period"], r["inj_t0"], r["inj_duration"])
-        assert len(transit_times_in_data(lc.time, truth)) >= 3
+        assert covered(truth) >= 3
         assert r["recovered"] and r["n_bins"] > 0 and r["n_dips"] >= 3
 
 
@@ -683,7 +691,8 @@ def artefacts_run(tmp_path, window=0.3) -> Path:
     provenance = {"stage": "longsearch", "ended_at": "2026-11-17T00:00:00+00:00", "artefacts": rule}
     (run / "provenance.json").write_text(json.dumps(provenance))
     t_bin = np.floor(DIP_TIME / 0.3) * 0.3
-    row = {"sector": 1, "camera": CAMERA, "t_bin": t_bin, "n_stars": 12, "expected": 0.5, "p": 1e-9}
+    row = {"grid": 0, "sector": 1, "camera": CAMERA, "t_bin": t_bin}
+    row |= {"n_stars": 12, "expected": 0.5, "p": 1e-9}
     pd.DataFrame([row], columns=longsearch.ARTEFACT_COLUMNS).to_parquet(run / "artefacts.parquet")
     return run
 
@@ -720,6 +729,11 @@ def test_inject_runs_the_dips_engine_on_another_runs_artefacts(tmp_path, monkeyp
     provenance = json.loads((run / "provenance.json").read_text())
     assert provenance["inputs"]["artefacts"]["sha256"] == sha256_file(source / "artefacts.parquet")
     assert provenance["artefacts"]["run_id"] == source.name
+    # The map bins slice B's periods.
+    cells = pd.read_csv(run / "completeness_dips.csv")
+    edges = pd.IntervalIndex.from_breaks(DIPS_PERIOD_EDGES, closed="left")
+    assert set(cells["period_bin"]) == {str(i) for i in edges} and cells["count"].sum() == 1
+    assert (run / "completeness_dips.png").exists()
 
 
 def test_the_dips_engine_needs_slice_b_criteria_and_artefact_bins(tmp_path, monkeypatch):

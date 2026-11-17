@@ -51,6 +51,9 @@ LONGSEARCH_CODE = (
 )
 # A sector tess-point doesn't place the star in; its dips share this camera's bins.
 UNPLACED = 0
+# The artefact bins' two grids, the second offset by half a window: a cluster of box centres that
+# straddles one grid's bin edge falls whole in a bin of the other.
+GRIDS = (0, 1)
 DIP_COLUMNS = [
     "tic",
     "control",
@@ -64,7 +67,7 @@ DIP_COLUMNS = [
     "camera",
     "coverage",
 ]
-ARTEFACT_COLUMNS = ["sector", "camera", "t_bin", "n_stars", "expected", "p"]
+ARTEFACT_COLUMNS = ["grid", "sector", "camera", "t_bin", "n_stars", "expected", "p"]
 SIGNAL_COLUMNS = [
     *Signal.__dataclass_fields__,
     "engine",
@@ -140,52 +143,67 @@ def real_time(
     return real
 
 
+def _offset(grid: int, window: float) -> float:
+    return 0.5 * grid * window
+
+
 def artefact_bins(dips: pd.DataFrame, cfg: Mapping) -> pd.DataFrame:
-    """The bins of artefact_window_days on the real time, per sector and camera, where the count of
-    stars with a dip has a Poisson probability below artefact_p. The expected count is the sector
-    and camera's dips, one per star and bin, over the bins from its first dip's to its last's."""
+    """The bins of artefact_window_days on the real time, on each grid and per sector and camera,
+    where the count of stars with a dip has a Poisson probability below artefact_p. The expected
+    count is the sector and camera's dips, one per star and bin, over the bins from its first dip's
+    to its last's. `t_bin` is the bin's start."""
     window = cfg["artefact_window_days"]
-    cells = dips.assign(bin=np.floor(dips["t_real"] / window).astype(int))
-    cells = cells[["sector", "camera", "bin", "tic"]].drop_duplicates()
     rows = []
-    for (sector, camera), cell in cells.groupby(["sector", "camera"]):
-        counts = cell.groupby("bin").size()
-        expected = len(cell) / (counts.index.max() - counts.index.min() + 1)
-        p = poisson.sf(counts.to_numpy() - 1, expected)
-        rows += [
-            {
-                "sector": int(sector),
-                "camera": int(camera),
-                "t_bin": float(b * window),
-                "n_stars": int(n),
-                "expected": float(expected),
-                "p": float(q),
-            }
-            for b, n, q in zip(counts.index, counts, p, strict=True)
-            if q < cfg["artefact_p"]
-        ]
+    for grid in GRIDS:
+        offset = _offset(grid, window)
+        cells = dips.assign(bin=np.floor((dips["t_real"] - offset) / window).astype(int))
+        cells = cells[["sector", "camera", "bin", "tic"]].drop_duplicates()
+        for (sector, camera), cell in cells.groupby(["sector", "camera"]):
+            counts = cell.groupby("bin").size()
+            expected = len(cell) / (counts.index.max() - counts.index.min() + 1)
+            p = poisson.sf(counts.to_numpy() - 1, expected)
+            rows += [
+                {
+                    "grid": grid,
+                    "sector": int(sector),
+                    "camera": int(camera),
+                    "t_bin": float(b * window + offset),
+                    "n_stars": int(n),
+                    "expected": float(expected),
+                    "p": float(q),
+                }
+                for b, n, q in zip(counts.index, counts, p, strict=True)
+                if q < cfg["artefact_p"]
+            ]
     return pd.DataFrame(rows, columns=ARTEFACT_COLUMNS)
 
 
-def flagged_bins(artefacts: pd.DataFrame, window: float) -> dict[tuple[int, int], set[int]]:
-    """The flagged bins' indices by sector and camera."""
-    out: dict[tuple[int, int], set[int]] = {}
+def flagged_bins(artefacts: pd.DataFrame, window: float) -> dict[tuple[int, int, int], set[int]]:
+    """The flagged bins' indices by grid, sector and camera."""
+    out: dict[tuple[int, int, int], set[int]] = {}
     for r in artefacts.itertuples():
-        out.setdefault((int(r.sector), int(r.camera)), set()).add(round(r.t_bin / window))
+        index = round((r.t_bin - _offset(r.grid, window)) / window)
+        out.setdefault((int(r.grid), int(r.sector), int(r.camera)), set()).add(index)
     return out
 
 
 def artefact_rule(
-    flagged: Mapping[tuple[int, int], set[int]],
+    flagged: Mapping[tuple[int, int, int], set[int]],
     star_cameras: Mapping[int, int],
     window: float,
     real: Callable[[float, int], float],
 ) -> Callable[[Dip], bool]:
-    """search_dips' `dropped`: a dip whose real time falls in a flagged bin of its sector and camera."""
+    """search_dips' `dropped`: a dip whose real time falls in a flagged bin of its sector and camera
+    on either grid."""
 
     def dropped(dip: Dip) -> bool:
-        bins = flagged.get((dip.sector, star_cameras.get(dip.sector, UNPLACED)), ())
-        return math.floor(real(dip.t, dip.sector) / window) in bins
+        camera = star_cameras.get(dip.sector, UNPLACED)
+        t = real(dip.t, dip.sector)
+        return any(
+            math.floor((t - _offset(grid, window)) / window)
+            in flagged.get((grid, dip.sector, camera), ())
+            for grid in GRIDS
+        )
 
     return dropped
 
@@ -212,7 +230,12 @@ def baseline_light_curves(run: Path) -> dict[int, str]:
         raise SystemExit(f"--baseline-search {run.name} is not a finished slice A search")
     stars = pd.read_parquet(run / "stars.parquet")
     sample = stars[~stars["control"].astype(bool)]
-    return dict(zip(sample["tic"].astype(int), sample["lc_sha256"], strict=True))
+    # A star it searched no light curve of is left out, as one it never had.
+    return {
+        int(t): sha
+        for t, sha in zip(sample["tic"], sample["lc_sha256"], strict=True)
+        if isinstance(sha, str)
+    }
 
 
 def durations(cfg: Mapping) -> np.ndarray:
@@ -238,7 +261,8 @@ def prepare(job: dict) -> tuple[dict, Prepared | None]:
         return {**row, "status": "no_light_curve"}, None
     row["lc_sha256"] = sha256_file(path)
     if job["check_baseline"] and job["baseline_sha256"] != row["lc_sha256"]:
-        return {**row, "status": "lc_changed"}, None
+        # None when the baseline searched no light curve of the star: nothing to compare is no pass.
+        return {**row, "status": "lc_changed", "baseline_lc_sha256": job["baseline_sha256"]}, None
     rstar, mstar, assumed = star_params(star)
     rho = stellar_density(star, rstar, mstar)
     observed = LightCurve.load(path)
@@ -328,7 +352,7 @@ def _search_job(job: dict) -> tuple[dict, list[dict], list[dict]]:
             "t2": p.dips[1].t,
             "depth1": p.dips[0].depth,
             "depth2": p.dips[1].depth,
-            "duration": max(p.dips, key=lambda d: d.snr).duration,
+            "duration": p.duration,
             "aliases": list(p.aliases),
             "statistic": p.statistic,
         }
@@ -358,12 +382,33 @@ def _search_stars(
     return rows, signals, pairs
 
 
-def search_injected(
+def covered_transits(lc: LightCurve, cfg: Mapping) -> Callable[[Ephemeris], int]:
+    """How many of an ephemeris's transits have at least min_coverage of their box, at its duration,
+    on the light curve binned as the search bins it: the rule find_dips holds a dip to."""
+    times = np.sort(bin_lightcurve(lc, cfg["bin_minutes"]).time)
+    bin_days = cfg["bin_minutes"] / 1440.0
+
+    def count(eph: Ephemeris) -> int:
+        if len(times) == 0:
+            return 0
+        half = 0.5 * eph.duration
+        epochs = np.arange(
+            math.ceil((times[0] - eph.t0 - half) / eph.period),
+            math.floor((times[-1] - eph.t0 + half) / eph.period) + 1,
+        )
+        centres = eph.t0 + epochs * eph.period
+        n = np.searchsorted(times, centres + half) - np.searchsorted(times, centres - half)
+        return int((np.minimum(1.0, n * bin_days / eph.duration) >= cfg["min_coverage"]).sum())
+
+    return count
+
+
+def search_flat(
     flat: LightCurve, rho: float, cfg: Mapping, artefacts: Mapping
 ) -> tuple[str, list[Signal], dict]:
     """The dips engine on a detrended light curve with nothing scrambled, as an injection benchmark
-    runs it: the status, the signals and the diagnostics. `artefacts` holds the flagged bins, the
-    star's cameras and the window."""
+    and a null's trace-back run it: the status, the signals and the diagnostics. `artefacts` holds
+    the flagged bins, the star's cameras and the window."""
     binned = bin_lightcurve(flat, cfg["bin_minutes"])
     if len(binned.time) < cfg["min_points"]:
         return "too_few_points", [], {"n_bins": len(binned.time)}
@@ -544,6 +589,10 @@ def cmd(args) -> int:
             "pairs": int((~pairs["control"].astype(bool)).sum()),
         }
     code = 0
+    if baseline is not None:
+        summary["lc_changed_not_in_baseline"] = sum(
+            r["status"] == "lc_changed" and r["baseline_lc_sha256"] is None for r in sample
+        )
     if planets is not None and signals is not None:
         level = cfg["continue_sde"] if threshold else criteria["benchmark"]["provisional_sde"]
         found = signals[signals["control"].astype(bool)]
@@ -558,5 +607,7 @@ def cmd(args) -> int:
         # Spec 5.6: a run that misses a required control is invalid, and triage refuses it.
         code = 1 if required_missed else 0
     run.finish(**summary)
-    print(f"longsearch: {counts}, {summary.get('signals', 0)} signals -> {run.path}")
+    missing = summary.get("lc_changed_not_in_baseline")
+    unsearched = "" if missing is None else f" ({missing} lc_changed the baseline never searched)"
+    print(f"longsearch: {counts}{unsearched}, {summary.get('signals', 0)} signals -> {run.path}")
     return code

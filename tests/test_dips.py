@@ -161,13 +161,17 @@ def test_a_pair_of_mismatched_depths_is_not_listed(cfg):
 def test_a_pairs_statistic_is_measured_at_its_common_width(cfg):
     lc = pair_lc(1500e-6)
     (pair,) = search_dips(lc, 1.0, cfg, never).pairs
-    best = -math.inf
+    best, common = -math.inf, None
     for width in DURATIONS:
         measured = [epoch_depth(lc, d.t, width, cfg) for d in pair.dips]
         if None not in measured:
             w = np.array([1.0 / e**2 for _, e, _ in measured])
-            best = max(best, sum(w * [d for d, _, _ in measured]) / math.sqrt(w.sum()))
+            snr = sum(w * [d for d, _, _ in measured]) / math.sqrt(w.sum())
+            if snr > best:
+                best, common = snr, width
     assert math.isclose(pair.statistic, best, rel_tol=1e-9)
+    # The pair carries that width as its duration.
+    assert pair.duration == common == SIX_HOURS
 
 
 def test_a_period_that_predicts_a_dip_on_flat_data_is_vetoed(cfg):

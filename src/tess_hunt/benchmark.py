@@ -41,6 +41,8 @@ ENGINES = {
     "dips": {"engine": "dips", "bin_minutes": 30.0},
 }
 PERIOD_EDGES = [1, 2, 4, 8, 16, 40]
+# Slice B's, provisional until decision 0045.
+DIPS_PERIOD_EDGES = [40, 60, 90, 135, 200, 300]
 RADIUS_EDGES = [0.5, 1, 2, 4, 8, 16]
 SNR_EDGES = [0, 5, 7, 10, 15, 20, 50, np.inf]
 SEARCHED_COLUMNS = [
@@ -77,7 +79,7 @@ def plant(
 
 
 def injection_job(job: tuple) -> list[dict]:
-    # The dips engine's job ends with the artefact bins it drops dips in (longsearch.search_injected).
+    # The dips engine's job ends with the artefact bins it drops dips in (longsearch.search_flat).
     star, lc_path, known_ephs, crit, engines, per_star, seed, replay, level, *artefacts = job
     # Seeded per star, so two runs inject the same planets into a star whatever its place in the list.
     rng = np.random.default_rng([seed, int(star["tic"])])
@@ -101,6 +103,11 @@ def injection_job(job: tuple) -> list[dict]:
         # measure a different sample.
         if not covered_sources(lc.sources, crit["sample"]):
             return [{**base, "status": "not_covered_after_fetch"} for base in bases]
+        on_data = None
+        if search["engine"] == "dips":
+            # A dips injection's transits are on data by the search's own rule, on the data the
+            # search reads, so a planet drawn with a transit it could never see whole is no miss.
+            on_data = longsearch.covered_transits(detrend(lc, crit["detrend"], known_ephs), search)
     except Exception as exc:  # one bad star must not stop the run; it is recorded, not hidden
         error = f"{type(exc).__name__}: {exc}"
         return [{**base, "status": "error", "error": error} for base in bases]
@@ -119,6 +126,7 @@ def injection_job(job: tuple) -> list[dict]:
                 search["min_transits"],
                 # search-v2 predates the key; its periods are drawn uniform.
                 log_period=bench.get("inject_period_log", False),
+                on_data=on_data,
             )
         )
         if inj is None:
@@ -142,7 +150,7 @@ def injection_job(job: tuple) -> list[dict]:
                 started = time.perf_counter()
                 cfg = {**search, **ENGINES[name]}
                 if cfg["engine"] == "dips":
-                    status, signals, diagnostics = longsearch.search_injected(
+                    status, signals, diagnostics = longsearch.search_flat(
                         flat, rho, cfg, artefacts[0]
                     )
                 else:
@@ -223,12 +231,16 @@ def completeness(rows: pd.DataFrame, column: str, edges) -> pd.DataFrame:
     return pd.DataFrame(out, columns=["engine", "bin", "count", "fraction"])
 
 
+def period_edges(engine: str) -> list[float]:
+    return DIPS_PERIOD_EDGES if ENGINES[engine]["engine"] == "dips" else PERIOD_EDGES
+
+
 def completeness_map(rows: pd.DataFrame, engine: str) -> pd.DataFrame:
     ok = searched(rows)
     g = ok[ok["engine"] == engine]
     # Grouped on the bins' labels, as in completeness(); the categories keep every cell, the empty ones
     # too.
-    p = pd.cut(g["inj_period"], PERIOD_EDGES, right=False).cat.rename_categories(str)
+    p = pd.cut(g["inj_period"], period_edges(engine), right=False).cat.rename_categories(str)
     r = pd.cut(g["inj_rp_rearth"], RADIUS_EDGES, right=False).cat.rename_categories(str)
     stats = g.groupby([r, p], observed=False)["recovered"].agg(["sum", "count"]).reset_index()
     stats.columns = ["radius_bin", "period_bin", "recovered", "count"]
@@ -243,8 +255,9 @@ def plot_map(table: pd.DataFrame, engine: str, path: Path) -> None:
     count = table.pivot(index="radius_bin", columns="period_bin", values="count")
     # pd.cut writes every bin in the edges' common dtype ("[0.5, 1.0)", not "[0.5, 1)"), so the
     # labels must come from the same constructor or the reindex below finds no rows.
+    edges = period_edges(engine)
     rows = [str(i) for i in pd.IntervalIndex.from_breaks(RADIUS_EDGES, closed="left")]
-    cols = [str(i) for i in pd.IntervalIndex.from_breaks(PERIOD_EDGES, closed="left")]
+    cols = [str(i) for i in pd.IntervalIndex.from_breaks(edges, closed="left")]
     frac, count = frac.reindex(index=rows, columns=cols), count.reindex(index=rows, columns=cols)
     fig, ax = plt.subplots(figsize=(7, 5))
     # Fraction is a magnitude: one hue, light to dark. Every cell is labelled so colour is never the only cue.
@@ -266,7 +279,7 @@ def plot_map(table: pd.DataFrame, engine: str, path: Path) -> None:
             )
     ax.set_xticks(
         range(len(cols)),
-        [f"{a:g}-{b:g}" for a, b in zip(PERIOD_EDGES, PERIOD_EDGES[1:], strict=False)],
+        [f"{a:g}-{b:g}" for a, b in zip(edges, edges[1:], strict=False)],
     )
     ax.set_yticks(
         range(len(rows)),

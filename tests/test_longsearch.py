@@ -9,7 +9,7 @@ from synthetic import make_lc, relaxed_b1, write_catalog_snapshot
 from tess_hunt import longsearch
 from tess_hunt.cli import main
 from tess_hunt.config import load_criteria
-from tess_hunt.dips import search_dips
+from tess_hunt.dips import Dip, search_dips
 from tess_hunt.ephemeris import Ephemeris, ephemeris_match
 from tess_hunt.provenance import sha256_file
 from tess_hunt.search import search_code_sha256
@@ -130,19 +130,24 @@ def test_a_changed_light_curve_is_refused(tmp_path, monkeypatch):
         json.dumps({"stage": "search", "ended_at": "2026-10-14T00:00:00+00:00"})
     )
     same = sha256_file(tmp_path / "data" / "lc" / "1.npz")
-    for sha, status in (("0" * 64, "lc_changed"), (same, "ok")):
-        stars = pd.DataFrame({"tic": [1], "control": [False], "lc_sha256": [sha]})
+    # Star 1's light curve differs from the baseline's; then the baseline has no row for it; then
+    # it is the same.
+    for tic, sha, status in ((1, "0" * 64, "lc_changed"), (9, same, "lc_changed"), (1, same, "ok")):
+        stars = pd.DataFrame({"tic": [tic], "control": [False], "lc_sha256": [sha]})
         stars.to_parquet(baseline / "stars.parquet")
         _, run = run_cli(tmp_path, targets, "--baseline-search", str(baseline))
         row = pd.read_parquet(run / "stars.parquet").set_index("tic").loc[1]
         assert row["status"] == status
         dips = pd.read_parquet(run / "dips.parquet")
         signals = pd.read_parquet(run / "signals.parquet")
+        summary = json.loads((run / "provenance.json").read_text())["summary"]
         if status == "lc_changed":
             # Never searched: no dips, no signal.
             assert dips.empty and signals.empty and row["lc_sha256"] == same
+            assert row["baseline_lc_sha256"] == (sha if tic == 1 else None)
         else:
             assert len(found(signals, P70, T70)) == 1
+        assert summary["lc_changed_not_in_baseline"] == int(tic == 9)
     provenance = json.loads((run / "provenance.json").read_text())
     assert provenance["baseline_search"] == "baseline"
     assert provenance["inputs"]["baseline_stars"]["sha256"] == sha256_file(
@@ -160,11 +165,15 @@ def test_a_dip_many_stars_share_is_dropped(tmp_path, monkeypatch):
     targets = save_stars(tmp_path, monkeypatch, stars)
     code, run = run_cli(tmp_path, targets)
     assert code == 0
-    artefacts = pd.read_parquet(run / "artefacts.parquet").sort_values("sector")
-    assert list(artefacts["sector"]) == list(SECTORS) and set(artefacts["camera"]) == {CAMERA}
-    assert list(artefacts["n_stars"]) == [12, 12, 12] and (artefacts["p"] < 1e-4).all()
+    artefacts = pd.read_parquet(run / "artefacts.parquet")
     window = load_criteria(B1)["artefacts"]["artefact_window_days"]
-    for t_bin, t in zip(artefacts["t_bin"], ART_TIMES, strict=True):
+    # Every flagged bin, on either grid, holds the artefact, and only the first grid's bins are
+    # centred on it.
+    assert all(near([t + 0.5 * window], ART_TIMES, window) for t in artefacts["t_bin"])
+    assert set(artefacts["camera"]) == {CAMERA} and (artefacts["p"] < 1e-4).all()
+    first = artefacts[artefacts["grid"] == 0].sort_values("sector")
+    assert list(first["sector"]) == list(SECTORS) and list(first["n_stars"]) == [12, 12, 12]
+    for t_bin, t in zip(first["t_bin"], ART_TIMES, strict=True):
         assert t_bin <= t < t_bin + window
     rows = pd.read_parquet(run / "stars.parquet").set_index("tic")
     assert (rows["status"] == "ok").all()
@@ -205,8 +214,8 @@ def test_null_dips_carry_their_real_times(tmp_path, monkeypatch):
     artefact = dips[[near([t], ART_TIMES) for t in dips["t_real"]]]
     assert (np.abs(artefact["t"] - artefact["t_real"]) > 1.0).any()
     # The artefact rule reads those times in the null as it does in production.
-    artefacts = pd.read_parquet(run / "artefacts.parquet")
-    assert sorted(artefacts["sector"]) == list(SECTORS) and (artefacts["n_stars"] == 12).all()
+    first = pd.read_parquet(run / "artefacts.parquet").query("grid == 0")
+    assert sorted(first["sector"]) == list(SECTORS) and (first["n_stars"] == 12).all()
     rows = pd.read_parquet(run / "stars.parquet")
     assert (rows["n_dropped"] == 3).all()
     assert json.loads((run / "provenance.json").read_text())["scramble"] == 1
@@ -264,7 +273,7 @@ def test_longsearch_writes_its_tables_and_provenance(tmp_path, monkeypatch):
     assert list(pairs.columns) == longsearch.PAIR_COLUMNS
     (pair,) = pairs[pairs["tic"] == 2].itertuples()
     assert abs(pair.t1 - 1330.0) < 0.1 and abs(pair.t2 - 2450.0) < 0.1 and pair.statistic > 10
-    assert len(pair.aliases) > 0 and not pair.control
+    assert len(pair.aliases) > 0 and not pair.control and pair.duration == SIX_HOURS
     table = pd.read_csv(run / "controls.csv", dtype={"toi": str}).set_index("toi")
     assert bool(table.loc["100.01", "recovered"])
     provenance = json.loads((run / "provenance.json").read_text())
@@ -334,7 +343,7 @@ def test_artefacts_from_another_run(tmp_path, monkeypatch):
     targets = save_stars(tmp_path, monkeypatch, artefact_stars(12))
     _, source = run_cli(tmp_path, targets, "--dips-only")
     assert not (source / "signals.parquet").exists()
-    assert len(pd.read_parquet(source / "artefacts.parquet")) == 3
+    assert (pd.read_parquet(source / "artefacts.parquet")["grid"] == 0).sum() == 3
     one = tmp_path / "one.parquet"
     pd.read_parquet(targets).query("tic == 2").to_parquet(one)
 
@@ -357,3 +366,26 @@ def test_artefacts_from_another_run(tmp_path, monkeypatch):
         run_cli(tmp_path, one, "--artefacts-from", str(source), criteria=wider)
     with pytest.raises(SystemExit, match="--dips-only makes"):
         run_cli(tmp_path, one, "--artefacts-from", str(source), "--dips-only")
+
+
+def test_a_cluster_across_a_bin_edge_is_flagged_on_the_offset_grid():
+    window = 0.3
+    cfg = {"artefact_window_days": window, "artefact_p": 1e-4}
+    edge = 4460 * window
+    # Eight stars' box centres scattered across a first-grid bin edge, four each side, and one dip on
+    # each of 43 other stars, spread over the sector.
+    cluster = [edge + d for d in (-0.04, -0.03, -0.02, -0.01, 0.01, 0.02, 0.03, 0.04)]
+    spread = [t for t in 1325.2 + 0.6 * np.arange(45) if abs(t - edge) > 0.5]
+    times = [*cluster, *spread]
+    dips = pd.DataFrame({"tic": range(len(times)), "t_real": times, "sector": 1, "camera": CAMERA})
+    artefacts = longsearch.artefact_bins(dips, cfg)
+    # Four stars in a bin are no rarity at this rate; eight in one bin are.
+    (row,) = artefacts.itertuples()
+    assert (row.grid, row.n_stars) == (1, 8) and row.t_bin <= edge < row.t_bin + window
+    flagged = longsearch.flagged_bins(artefacts, window)
+    rule = longsearch.artefact_rule(flagged, {1: CAMERA}, window, lambda t, sector: t)
+
+    def dip(t: float) -> Dip:
+        return Dip(t, SIX_HOURS, DEPTH, 1e-4, 20.0, 1, 1.0)
+
+    assert all(rule(dip(t)) for t in cluster) and not any(rule(dip(t)) for t in spread)

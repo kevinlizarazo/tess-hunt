@@ -6,7 +6,6 @@ import math
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -182,7 +181,13 @@ def _leo_job(job: dict) -> dict:
 
 
 def own_transits(
-    lc: LightCurve, star: Mapping, known: list[Ephemeris], crit: Mapping, seed: int, eph: Ephemeris
+    lc: LightCurve,
+    star: Mapping,
+    known: list[Ephemeris],
+    crit: Mapping,
+    seed: int,
+    eph: Ephemeris,
+    artefacts: Mapping | None = None,
 ) -> dict:
     """Whether a null signal is made of a real signal's own transits. The scramble can leave three or four
     of a planet's or binary's transits evenly spaced by chance, at a period that is no harmonic of the real
@@ -191,20 +196,23 @@ def own_transits(
     cadences are traced back through the scramble: built when at least OWN_TRANSITS_SHARE of them fall
     inside the transits of one signal found there. Evidence for the maintainer's review; it changes no rule.
 
+    A slice B null's star is searched by the dips engine with `artefacts`' bins dropped
+    (longsearch.search_flat): the null's own bins, which are in real time, so they hold unscrambled.
+
     The cadences are every unmasked one inside the null signal's transits on the scrambled light curve. For
     a signal of rank 2 or lower they include cadences the null search had already masked for the star's
     higher-ranked signals, which that search never saw."""
     rstar, mstar, _ = star_params(star)
+    rho = stellar_density(star, rstar, mstar)
     plain, exclude = search_input(lc, known, crit, None)
     flat = detrend(plain, crit["detrend"], exclude=exclude)
-    found = search_star(
-        flat, rstar, mstar, crit["search"], stellar_density(star, rstar, mstar)
-    ).signals
-    # search_input keeps the scramble's order to itself; a light curve whose flux is each cadence's index
-    # comes out of the same steps carrying it.
-    index = replace(lc, flux=np.arange(len(lc.time), dtype=float))
-    scrambled, dropped = search_input(index, known, crit, seed)
-    cadences = scrambled.flux[in_transit(scrambled.time, eph) & ~dropped].astype(int)
+    if crit["search"]["engine"] == "dips":
+        _, found, _ = longsearch.search_flat(flat, rho, crit["search"], artefacts)
+    else:
+        found = search_star(flat, rstar, mstar, crit["search"], rho).signals
+    # longsearch.search_input scrambles as search.search_input does and keeps the scramble's order.
+    scrambled, dropped, order = longsearch.search_input(lc, known, crit, seed)
+    cadences = order[in_transit(scrambled.time, eph) & ~dropped]
     out = {**UNTRACED, "n_cadences": len(cadences)}
     if len(cadences) == 0:
         return {**out, "reason": "no cadence of the null signal is in transit"}
@@ -231,7 +239,9 @@ def _own_transits_job(job: dict) -> dict:
     try:
         lc = LightCurve.load(lc_dir() / f"{int(row['tic'])}.npz")
         eph = Ephemeris(row["period"], row["t0"], row["duration"])
-        return own_transits(lc, job["star"], job["known"], job["search"], job["seed"], eph)
+        return own_transits(
+            lc, job["star"], job["known"], job["search"], job["seed"], eph, job.get("artefacts")
+        )
     except Exception as exc:  # a failed trace-back says nothing either way
         return {**UNTRACED, "reason": scrub(f"{type(exc).__name__}: {exc}")}
 
@@ -379,9 +389,13 @@ def cmd_threshold(args) -> int:
         null_stars, sorted({int(t) for t in candidates["tic"]}), args.workers, "null"
     )
     stars = pd.read_parquet(args.targets).set_index("tic")
+    slice_b = crit_search["search"]["engine"] == "dips"
+    artefacts = pd.read_parquet(args.null / "artefacts.parquet") if slice_b else None
     run = start_run("threshold", [crit_search, crit_triage], args.production, sys.argv)
     run.record_input("null_signals", args.null / "signals.parquet")
     run.record_input("null_stars", args.null / "stars.parquet")
+    if slice_b:
+        run.record_input("null_artefacts", args.null / "artefacts.parquet")
     run.record_input("targets", args.targets)
     for name, path in snapshot_inputs(args.catalogs).items():
         run.record_input(name, path)
@@ -426,10 +440,28 @@ def cmd_threshold(args) -> int:
         (int(r["tic"]), int(r["rank"])): r
         for r in [*top, *([threshold_row] if threshold_row else [])]
     }
+    trace_jobs = [job(r) for r in traced.values()]
+    if slice_b:
+        # The unscrambled star is searched as the production search would search it, with the null's
+        # own artefact bins dropped: they are in real time, so they hold unscrambled.
+        window = crit_search["artefacts"]["artefact_window_days"]
+        flagged = longsearch.flagged_bins(artefacts, window)
+        placed = longsearch.cameras([j["star"] for j in trace_jobs])
+        trace_jobs = [
+            {
+                **j,
+                "artefacts": {
+                    "flagged": flagged,
+                    "cameras": placed.get(j["star"]["tic"], {}),
+                    "window": window,
+                },
+            }
+            for j in trace_jobs
+        ]
     own = dict(
         zip(
             traced,
-            run_jobs(_own_transits_job, [job(r) for r in traced.values()], args.workers),
+            run_jobs(_own_transits_job, trace_jobs, args.workers),
             strict=True,
         )
     )

@@ -50,6 +50,7 @@ class Pair:
     # The two dips' inverse-variance combined depth over its error, at their common width, on the
     # light curve the pair's agreement and vetoes read.
     statistic: float
+    duration: float  # that common width, which the aliases' vetoes and duration bound use too
 
 
 @dataclass
@@ -650,7 +651,7 @@ def _pairs(dips: list[Dip], boxes: _Boxes, rho: float, cfg: Mapping) -> list[Pai
                 if _veto(trial, boxes, cfg) is None:
                     aliases.append(float(period))
             if aliases:
-                out.append(Pair((dips[i], dips[j]), tuple(aliases), d / e))
+                out.append(Pair((dips[i], dips[j]), tuple(aliases), d / e, width))
     return out
 
 

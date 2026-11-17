@@ -15,7 +15,7 @@ from tess_hunt.checks import inconclusive
 from tess_hunt.cli import main
 from tess_hunt.config import load_criteria
 from tess_hunt.detrend import detrend
-from tess_hunt.ephemeris import Ephemeris
+from tess_hunt.ephemeris import Ephemeris, in_transit
 from tess_hunt.leo import LeoOutcome
 from tess_hunt.provenance import sha256_file
 from tess_hunt.search import search_code_sha256, search_input, search_star
@@ -886,16 +886,50 @@ def test_threshold_judges_a_longsearch_null_on_the_light_curve_it_searched(tmp_p
     sha = sha256_file(tmp_path / "data" / "lc" / "5.npz")
     star = {"tic": 5, "control": False, "status": "ok", "lc_sha256": sha}
     pd.DataFrame([star]).to_parquet(tmp_path / "null" / "stars.parquet")
+    artefacts = tmp_path / "null" / "artefacts.parquet"
+    pd.DataFrame(columns=longsearch.ARTEFACT_COLUMNS).to_parquet(artefacts)
+    monkeypatch.setattr(longsearch, "cameras", lambda stars: {int(s["tic"]): {} for s in stars})
     calls = []
     passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
     monkeypatch.setattr(threshold_module, "leo_flux", passing)
     assert main(argv) == 0
-    result = json.loads((only_run(tmp_path, "threshold") / "threshold.json").read_text())
+    run = only_run(tmp_path, "threshold")
+    result = json.loads((run / "threshold.json").read_text())
     assert result["threshold"] == 15.0 and result["search_code_sha256"] == code
     assert result["top"][0]["dip_t"] == signal["dip_t"]
+    # The trace-back ran slice B's search: the noise star has no group of its own.
+    own = result["threshold_row"]["own_transits"]
+    assert own["built"] is False and own["reason"] == "the unscrambled search found no signal"
+    inputs = json.loads((run / "provenance.json").read_text())["inputs"]
+    assert inputs["null_artefacts"]["sha256"] == sha256_file(artefacts)
     scrambled, exclude, _ = longsearch.search_input(lc, [], b1.values, 1)
     (call,) = calls
     np.testing.assert_array_equal(call["lc"].time, scrambled.time)
     np.testing.assert_array_equal(call["lc"].flux, scrambled.flux)
     np.testing.assert_array_equal(call["exclude"], exclude)
     assert call["crit_detrend"] == b1["detrend"]
+
+
+def test_a_slice_b_null_group_made_of_the_stars_own_transits_traces_back_to_them():
+    b1 = load_criteria(ROOT / "criteria" / "search-b1.toml").values
+    # test_dips' 70 d planet, three transits in sectors 1, 19 and 42.
+    lc = make_lc(
+        sectors=(1, 19, 42), noise_ppm=300.0, signals=[(70.0, 1330.0, 0.25, 1.5e-3)], seed=1
+    )
+    scrambled, _, order = longsearch.search_input(lc, [], b1, 1)
+    # A null signal on the first transit, which seed 1 moves 507 d.
+    first = in_transit(lc.time[order], Ephemeris(1e4, 1330.0, 0.25))
+    eph = Ephemeris(1e4, float(scrambled.time[first].mean()), 0.25)
+    assert abs(eph.t0 - 1330.0) > 1.0
+    none = {"flagged": {}, "cameras": {}, "window": 0.3}
+    out = own_transits(lc, SUN, [], b1, 1, eph, none)
+    assert out["built"] is True and out["overlap"] == 1.0 and abs(out["period"] - 70.0) < 0.1
+    # The null's artefact bins are in real time: over the transits, they leave the unscrambled
+    # search nothing to find.
+    flagged = {
+        (0, s, 2): {math.floor((t + d) / 0.3) for d in (-0.1, 0.0, 0.1)}
+        for s, t in ((1, 1330.0), (19, 1820.0), (42, 2450.0))
+    }
+    dropped = {"flagged": flagged, "cameras": dict.fromkeys((1, 19, 42), 2), "window": 0.3}
+    out = own_transits(lc, SUN, [], b1, 1, eph, dropped)
+    assert out["built"] is False and out["reason"] == "the unscrambled search found no signal"
