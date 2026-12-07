@@ -455,6 +455,11 @@ def test_a_width_too_wide_to_measure_takes_the_largest_narrower_factor(cfg):
     factors = red_noise_factors(lc, DURATIONS, clip)[1]
     assert np.array_equal(factors[:-1], alone[:-1])
     assert factors[-1] == alone[:-1].max() > 2.5
+    # Here the largest narrower factor is also the nearest (16 h); without 16 h it isn't, which
+    # tells the largest from the last measured.
+    rest = np.delete(alone, 7)[:-1]
+    assert rest.argmax() != len(rest) - 1
+    assert red_noise_factors(lc, np.delete(DURATIONS, 7), clip)[1][-1] == rest.max()
 
 
 def test_a_sector_measured_at_no_width_gets_one_at_every_width(cfg):
