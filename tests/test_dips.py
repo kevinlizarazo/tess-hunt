@@ -437,6 +437,68 @@ def test_a_long_strong_dip_keeps_its_white_noise_snr(cfg):
     assert depth / err < 0.5 * white
 
 
+def short_red_sector(seed=30):
+    """One sector of correlated noise cut to 16 days: enough bins for decision 0006's floors at
+    every trial width but the widest, as a quarter of the star-sectors in Task 5's first trial."""
+    lc = make_lc(sectors=(1,), noise_ppm=NOISE, seed=seed)
+    lc.flux = lc.flux + correlated_noise(lc, NOISE, 6.0, seed=seed + 100)
+    return lc.select(lc.time < 1341.0)
+
+
+def test_a_width_too_wide_to_measure_takes_the_largest_narrower_factor(cfg):
+    clip = cfg["red_noise_clip_sigma"]
+    lc = short_red_sector()
+    alone = np.array([red_noise_factors(lc, [w], clip)[1][0] for w in DURATIONS])
+    # Alone, every narrower width measures the correlated noise, and the widest, which can't be
+    # measured, has nothing narrower to take a factor from.
+    assert np.all(alone[:-1] > 1.5) and alone[-1] == 1.0
+    factors = red_noise_factors(lc, DURATIONS, clip)[1]
+    assert np.array_equal(factors[:-1], alone[:-1])
+    assert factors[-1] == alone[:-1].max() > 2.5
+
+
+def test_a_sector_measured_at_no_width_gets_one_at_every_width(cfg):
+    lc = make_lc(sectors=(1, 2), noise_ppm=NOISE, seed=31)
+    lc.flux = lc.flux + correlated_noise(lc, NOISE, 6.0, seed=131)
+    # A day and a half of sector 2 holds 18 two-hour bins, too few for decision 0006's floors.
+    lc = lc.select((lc.sector == 1) | (lc.time < 1353.9))
+    factors = red_noise_factors(lc, DURATIONS, cfg["red_noise_clip_sigma"])
+    assert np.all(factors[2] == 1.0)
+    # Sector 1 measures the same noise, and its factors don't reach sector 2.
+    assert np.all(factors[1] > 1.5)
+
+
+def test_widths_out_of_order_get_the_same_factors(cfg):
+    clip = cfg["red_noise_clip_sigma"]
+    lc = short_red_sector()
+    # The widest first, so a carry taken in the order given would find nothing narrower.
+    order = np.array([8, 2, 5, 0, 7, 3, 6, 1, 4])
+    shuffled = red_noise_factors(lc, DURATIONS[order], clip)[1]
+    assert np.array_equal(shuffled, red_noise_factors(lc, DURATIONS, clip)[1][order])
+
+
+def test_a_box_too_wide_to_measure_carries_the_narrower_factor_into_its_error(cfg):
+    lc = short_red_sector()
+    carried = red_noise_factors(lc, DURATIONS, cfg["red_noise_clip_sigma"])[1][-1]
+    assert carried > 2.5
+    t = 1330.01
+    # epoch_depth measures one box at one width, so the search's narrower trial durations must
+    # supply the factor; 19 h, between two of them and too wide to measure here too, takes theirs.
+    for width in (DURATIONS[-1], 19.0 / 24.0):
+        _, err, _ = epoch_depth(lc, t, width, cfg)
+        n = np.sum((lc.time >= t - 0.5 * width) & (lc.time < t + 0.5 * width))
+        assert math.isclose(err, NOISE * 1e-6 / math.sqrt(n) * carried, rel_tol=1e-9)
+
+
+def test_a_six_hour_transit_stays_six_hours_where_twenty_hour_bins_are_too_few(cfg):
+    # Task 5's first trial found such transits, 9,400 ppm deep among them, as 20-h boxes hours
+    # off, the 20-h error lacking the sector's red noise.
+    t = 1331.0
+    lc = with_dips(short_red_sector(), [t], SIX_HOURS, 9400e-6)
+    (dip,) = [d for d in find_dips(lc, DURATIONS, cfg) if abs(d.t - t) < 0.5]
+    assert 4.5 / 24.0 <= dip.duration <= 8.0 / 24.0 and abs(dip.t - t) < 1.0 / 24.0
+
+
 def test_a_deep_outlier_leaves_the_statistic(cfg):
     deep = T70 + P70 * 3
     lc = make_lc(sectors=sectors_for((*TIMES, deep)), noise_ppm=NOISE, seed=15)

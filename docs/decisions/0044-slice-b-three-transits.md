@@ -6,7 +6,8 @@
   steps, all stated under "How the search finds them", are the build's: its controller's rulings of 2026-11-16 (PF2,
   PF3, PF6 and PF7; the red-noise estimator; `depth_tolerance`; leaving deep outliers out of the statistic; what a
   shorter period's dip does to a group), its rulings of 2026-11-17 on the task's review (the shortest period the data
-  allow, with the longer ones as aliases; trains of the star's own dips; `iter_mask_width`; the pair's statistic), and
+  allow, with the longer ones as aliases; trains of the star's own dips; `iter_mask_width`; the pair's statistic), its
+  ruling of 2026-11-28 in Task 5's calibration (the red-noise factor at a width a sector has too few bins for), and
   the implementer's choices, with no acceptance by the maintainer recorded.
   The red-noise estimator departs from the M6 plan, which counted every cadence; the controller puts that to the
   maintainer. Decision 0045 sets the values after the calibration.
@@ -93,7 +94,12 @@ median baseline 2,554 d, minimum 355 d), the share of planets at a random phase 
    `test_a_long_strong_dip_keeps_its_white_noise_snr` (a 20 h, 1,500 ppm dip on white noise of 300 ppm per 30
    minutes), the dip's 20 h box has a white-noise SNR of 29.6; with every bin mean counted it measures 7.5, and with
    outlying bin means left out 26.7. Counted, the dip's own bin also let shorter boxes inside a long transit outscore
-   the matched box, so one transit became several dips.
+   the matched box, so one transit became several dips. Where a sector has too few bins at a width for 0006's floors,
+   the factor there is the largest the sector measured at a narrower trial width (1 when it measured none), not the 1
+   that 0006's floors give: red noise grows with timescale, so a narrower width's factor is a lower bound, where 1
+   asserts white noise the data never showed. Task 5's first trial found this: 42% of the dips in pass 1 over the
+   sample (run `20261117T171100Z-longsearch-fe55419-0fba`) were 20 h boxes, and a count of 30-minute bins per
+   star-sector over sample A's stars, from their times alone, put 25% of star-sectors under 0006's floors at 20 h.
 3. **Shared artefacts.** Dips that more stars on one camera and sector share at one time than chance allows are
    dropped, by the `longsearch` stage's rule, which decision 0045 sets; their boxes leave the data, so an artefact can't
    count as a transit or veto a period.
@@ -197,7 +203,13 @@ artefacts, groups tried, groups vetoed, groups dropped as multiples, the stronge
   - the duration bound: `test_a_box_longer_than_the_star_allows_is_not_tried`;
   - the artefact rule's hook: `test_dropped_dips_never_group`, `test_a_dropped_dips_box_leaves_the_data`;
   - red noise: `test_red_noise_factors_see_correlated_noise`, `test_a_constant_sector_skips_the_clip`,
-    `test_a_long_strong_dip_keeps_its_white_noise_snr`.
+    `test_a_long_strong_dip_keeps_its_white_noise_snr`;
+  - a width a sector can't measure: `test_a_width_too_wide_to_measure_takes_the_largest_narrower_factor`,
+    `test_a_sector_measured_at_no_width_gets_one_at_every_width`, `test_widths_out_of_order_get_the_same_factors`,
+    `test_a_box_too_wide_to_measure_carries_the_narrower_factor_into_its_error`,
+    `test_a_six_hour_transit_stays_six_hours_where_twenty_hour_bins_are_too_few` (a 9,400 ppm, 6 h transit in a
+    16-day sector of correlated noise is found as a dip of 4.5 to 8 h within an hour of the transit; with 1 at 20 h
+    it was a 20 h box 6 h late).
 - Literature, as the design read it: Hawthorn et al. 2024, arXiv 2310.17268; Montalto et al. 2020, arXiv 2008.09832;
   Cooke et al. 2021, arXiv 2011.05832; Kunimoto et al. 2025 (LEO-Vetter), arXiv 2509.10619.
 

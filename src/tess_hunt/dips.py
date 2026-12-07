@@ -61,12 +61,15 @@ class DipResult:
     groups: list[Group]  # the emitted groups, in the order of signals
 
 
-def _beta(time: np.ndarray, flux: np.ndarray, err: np.ndarray, width: float, clip: float) -> float:
+def _beta(
+    time: np.ndarray, flux: np.ndarray, err: np.ndarray, width: float, clip: float
+) -> float | None:
+    """The factor at one width, or None when the sector has too few bins there to measure one."""
     index = np.floor((time - time.min()) / width).astype(int)
     counts = np.bincount(index)
     kept = counts >= KEPT_BIN_FRACTION * counts.max()
     if counts[counts > 0].mean() < MIN_CADENCES_PER_BIN or kept.sum() < MIN_BINS:
-        return 1.0
+        return None
     means = np.bincount(index, weights=flux)[kept] / counts[kept]
     off = np.abs(means - np.median(means))
     scale = 1.4826 * np.median(off)
@@ -79,9 +82,11 @@ def _beta(time: np.ndarray, flux: np.ndarray, err: np.ndarray, width: float, cli
 def red_noise_factors(
     lc: LightCurve, widths: np.ndarray, clip_sigma: float
 ) -> dict[int, np.ndarray]:
-    """Each sector's red-noise factor at each box width (days): decision 0006's scatter of bin means
-    over what white noise gives, leaving out bin means more than clip_sigma robust standard
-    deviations (1.4826 times the median absolute deviation) from their median; never below 1.
+    """Each sector's red-noise factor at each box width (days), in the order of widths: decision
+    0006's scatter of bin means over what white noise gives, leaving out bin means more than
+    clip_sigma robust standard deviations (1.4826 times the median absolute deviation) from their
+    median; never below 1. A width with too few bins for 0006's floors takes the largest factor the
+    sector measured at a narrower one of widths, or 1 when it measured none.
 
     0006 leaves the signal under test out; a dip search has no ephemeris, and counting a dip's own
     bin let a strong dip inflate its own error several times over. checks.photometry.red_noise_beta
@@ -91,9 +96,16 @@ def red_noise_factors(
     out = {}
     for sector in np.unique(lc.sector):
         m = lc.sector == sector
-        out[int(sector)] = np.array(
-            [_beta(lc.time[m], lc.flux[m], lc.flux_err[m], w, clip_sigma) for w in widths]
-        )
+        factors = np.empty(len(widths))
+        # Red noise grows with timescale, so a narrower width's factor is a lower bound, where 1
+        # would assert white noise the data never showed.
+        largest = 1.0
+        for i in np.argsort(widths, kind="stable"):
+            beta = _beta(lc.time[m], lc.flux[m], lc.flux_err[m], widths[i], clip_sigma)
+            if beta is not None:
+                largest = max(largest, beta)
+            factors[i] = largest if beta is None else beta
+        out[int(sector)] = factors
     return out
 
 
@@ -120,17 +132,33 @@ class _Boxes:
         self.lc = lc.select(np.argsort(lc.time, kind="stable"))
         self.bin_days = cfg["bin_minutes"] / 1440.0
         self.clip_sigma = cfg["red_noise_clip_sigma"]
+        self.ladder = trial_durations(cfg)
+        self.ladder_factors: dict[int, np.ndarray] | None = None
         self.sums: dict[float, tuple[np.ndarray, np.ndarray]] = {}
 
     @property
     def span(self) -> tuple[float, float]:
         return float(self.lc.time[0]), float(self.lc.time[-1])
 
+    def _factors(self, width: float) -> dict[int, float]:
+        """Each sector's red-noise factor at width, carried from the trial durations narrower than
+        it: measured alone, a width too wide for the sector has nothing narrower to take one from,
+        and a box's error must not depend on which widths were measured first."""
+        if width not in self.ladder:
+            widths = np.r_[self.ladder[self.ladder < width], width]
+            return {
+                s: float(f[-1])
+                for s, f in red_noise_factors(self.lc, widths, self.clip_sigma).items()
+            }
+        if self.ladder_factors is None:
+            self.ladder_factors = red_noise_factors(self.lc, self.ladder, self.clip_sigma)
+        i = int(np.searchsorted(self.ladder, width))
+        return {s: float(f[i]) for s, f in self.ladder_factors.items()}
+
     def _cumulative(self, width: float) -> tuple[np.ndarray, np.ndarray]:
         if width not in self.sums:
             scale = np.ones(len(self.lc.time))
-            factors = red_noise_factors(self.lc, np.array([width]), self.clip_sigma)
-            for sector, (beta,) in factors.items():
+            for sector, beta in self._factors(width).items():
                 scale[self.lc.sector == sector] = beta
             w = 1.0 / (self.lc.flux_err * scale) ** 2
             # Summing 1 - flux, not flux, keeps the depth's precision when the sums grow large.
