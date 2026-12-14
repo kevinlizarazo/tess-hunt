@@ -56,10 +56,11 @@ def leo_exclude(
     bins: Mapping | None,
     order: np.ndarray | None = None,
 ) -> np.ndarray:
-    """LEO-Vetter's exclude mask: the known objects' transits `known`, and with `bins` the cadences in
-    a flagged artefact bin too. In a null, `time` and `sector` are the observed light curve's and
-    `order` the scramble's: the bins are in observed time, so each scrambled cadence is masked where
-    it was observed, as longsearch.real_time takes a dip back to its observed time."""
+    """LEO-Vetter's exclude mask: the known objects' transits `known`, in the cadence order LEO-Vetter
+    sees (scrambled, in a null), and with `bins` the cadences in a flagged artefact bin too. In a null,
+    `time` and `sector` are the observed light curve's and `order` the scramble's: the bins are in
+    observed time, so each scrambled cadence is masked where it was observed, as longsearch.real_time
+    takes a dip back to its observed time."""
     if bins is None:
         return known
     flagged = artefact_mask(time, sector, bins)
