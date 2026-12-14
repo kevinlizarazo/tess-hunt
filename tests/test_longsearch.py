@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from synthetic import make_lc, relaxed_b1, write_catalog_snapshot
+from synthetic import FIXTURE_ARTEFACTS, make_lc, relaxed_b1, write_catalog_snapshot
 
 from tess_hunt import longsearch
 from tess_hunt.cli import main
@@ -163,10 +163,11 @@ def test_a_dip_many_stars_share_is_dropped(tmp_path, monkeypatch):
         lc = make_lc(tic=tic, sectors=SECTORS, noise_ppm=300.0, seed=tic)
         stars[tic] = with_dips(lc, background(tic))
     targets = save_stars(tmp_path, monkeypatch, stars)
-    code, run = run_cli(tmp_path, targets)
+    criteria = relaxed_b1(tmp_path)
+    code, run = run_cli(tmp_path, targets, criteria=criteria)
     assert code == 0
     artefacts = pd.read_parquet(run / "artefacts.parquet")
-    window = load_criteria(B1)["artefacts"]["artefact_window_days"]
+    window = load_criteria(criteria)["artefacts"]["artefact_window_days"]
     # Every flagged bin, on either grid, holds the artefact, and only the first grid's bins are
     # centred on it.
     assert all(near([t + 0.5 * window], ART_TIMES, window) for t in artefacts["t_bin"])
@@ -284,11 +285,7 @@ def test_longsearch_writes_its_tables_and_provenance(tmp_path, monkeypatch):
     inputs = provenance["inputs"]
     assert inputs["targets"]["sha256"] == sha256_file(targets)
     assert {"toi.csv", "ctoi.csv", "pscomppars.csv", "controls", "control_targets"} <= set(inputs)
-    assert provenance["artefacts"] == {
-        "artefact_window_days": 0.3,
-        "artefact_p": 1e-4,
-        "run_id": run.name,
-    }
+    assert provenance["artefacts"] == {**FIXTURE_ARTEFACTS, "run_id": run.name}
     summary = provenance["summary"]
     assert summary["controls_valid"] and summary["controls_missed"] == ["200.01"]
     assert summary["stars"] == 3 and summary["control_rows"] == 1

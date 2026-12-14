@@ -1,0 +1,13 @@
+tic,rank,period,duration,sde,n_transits,passes_fa,judged,disposition,fa_failed,unknown
+306806636,1,66.12791847673023,0.4166666666666667,26.366498787497704,3,False,True,FA,invalid_transits non_unique chases unphysical_duration data_gapped,
+940147672,1,47.37753997095019,0.4166666666666667,20.46535308750891,3,False,True,FA,invalid_transits non_unique chases dmm unphysical_duration data_gapped,
+406381254,1,54.62247790157185,0.4166666666666667,8.942878658222762,3,False,True,FA,non_unique chases unphysical_duration,
+220572068,1,83.74031270669778,0.5416666666666666,7.848997774976838,3,False,True,FA,weak invalid_transits non_unique chases unphysical_duration chi,
+325827300,1,91.09551459880434,0.3333333333333333,7.195200108174586,3,False,True,FA,weak invalid_transits non_unique chases unphysical_duration chi data_gapped,
+316913332,1,43.06708477894844,0.25,6.985129930625704,3,False,True,FA,weak invalid_transits non_unique chases unphysical_duration chi,
+279157429,1,107.23359433775741,0.8333333333333334,6.141882675207155,3,False,True,FA,weak invalid_transits non_unique dmm single_event chi data_gapped,
+167207589,1,151.29976794653345,0.8333333333333334,5.914675260102094,3,False,True,FA,non_unique unphysical_duration chi,
+260266504,1,49.14617274984035,0.6666666666666666,5.667414088175416,3,False,True,FA,weak invalid_transits non_unique unphysical_duration chi,
+278632589,1,54.89214710427365,0.4166666666666667,4.9765585275132445,3,False,True,FA,invalid_transits non_unique chases dmm single_event unphysical_duration chi,
+150324787,1,51.06110704209374,0.1875,4.048509968194319,3,False,True,FA,weak invalid_transits non_unique bad_fit chi,
+260165092,1,53.127768809602806,0.3333333333333333,3.8358473694156308,3,False,True,FA,weak invalid_transits non_unique dmm bad_fit chi,asymmetric

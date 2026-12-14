@@ -1,0 +1,2 @@
+log,command,peak_rss_gib
+scrambled.log,uv run tess-hunt longsearch --targets $TESS_HUNT_DATA/m6-scratch/calib/targets_scramble.parquet --catalogs $TESS_HUNT_DATA/catalogs/2026-10-13 --criteria $TESS_HUNT_DATA/m6-scratch/calib/criteria/T11.toml --scramble 20261117 --artefacts-from $TESS_HUNT_DATA/runs/20261210T005056Z-longsearch-87250e0-545d --baseline-search $TESS_HUNT_DATA/runs/20261014T205855Z-search-fe29585-cdf2 --workers 16,0.5176315307617188

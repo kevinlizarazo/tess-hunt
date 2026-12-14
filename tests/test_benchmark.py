@@ -665,7 +665,9 @@ def test_dips_engine_injects_log_uniform_periods_with_three_transits(tmp_path):
     lc = long_star(path)
     crit = load_criteria(relaxed_b1(tmp_path)).values
     large = {"inject_rp_min_rearth": 8.0, "inject_rp_max_rearth": 10.0}
-    crit = {**crit, "benchmark": {**crit["benchmark"], **large}}
+    # The cap the scenario below was drawn under.
+    search = {**crit["search"], "period_max_days": 300.0}
+    crit = {**crit, "search": search, "benchmark": {**crit["benchmark"], **large}}
     # A transit is on data when min_coverage of its box is, on the detrended light curve binned as
     # the search reads it. Each of these has three transits by transit_times_in_data's count, but
     # one the search never sees whole: in the gap between sectors 1 and 2, or in the half day

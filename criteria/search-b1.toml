@@ -1,6 +1,6 @@
 # Search criteria for slice B, version 1 (M6): three or more transits from 40 days up (decision 0044).
-# Every value is provisional until decision 0045, which sets them on injections, the positive controls and
-# scrambled light curves. Changing a value after that needs a docs/decisions entry first.
+# Decision 0045 set the values on injections, the positive controls and scrambled light curves.
+# Changing a value after any result exists needs a docs/decisions entry first.
 
 [sample]
 teff_min = 5300.0        # exclusive
@@ -24,7 +24,7 @@ sectors = [99, 100, 101, 102, 103, 104]
 version = "v01"
 
 [detrend]
-window_days = 2.0               # provisional: wide enough to keep the longest box's depth
+window_days = 2.0               # wide enough to keep the longest box's depth; 3.0 lost recovery (0045)
 edge_cutoff_days = 0.5
 break_tolerance_days = 0.5
 clip_sigma = 3.0                # upward outliers only
@@ -37,30 +37,31 @@ mask_sources = ["TOI", "CTOI", "archive"]   # known planets and candidates; othe
 engine = "dips"
 bin_minutes = 30.0
 period_min_days = 40.0
-period_max_days = 300.0
+period_max_days = 500.0         # where the sample's coverage table ends (0045)
 min_transits = 3
 durations_hours = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 13.0, 16.0, 20.0]
 duration_factor = 2.0           # boxes up to this x the central transit duration at each period (0008)
-step_fraction = 0.25            # provisional: boxes slide by this share of their duration
-dip_snr_min = 4.0               # provisional
-min_coverage = 0.75             # provisional: share of a box's bins on data (Review Focus 2)
-timing_tolerance = 0.5          # provisional: share of the duration a dip may sit off its predicted time
-depth_sigma = 2.5               # provisional
-depth_tolerance = 0.1           # provisional: share of the depth added in quadrature for box mismatch
-veto_sigma = 3.0                # provisional
-red_noise_clip_sigma = 5.0      # provisional
-max_submultiple = 30            # provisional
-alias_min_days = 40.0           # provisional
-refine_steps = 21               # provisional
-max_signals = 3                 # provisional
-continue_sde = 9.0              # provisional; production runs take the null threshold (0019)
-iter_mask_width = 2.0           # provisional
-max_dips = 60                   # provisional: the strongest dips per star that are grouped
+step_fraction = 0.25            # boxes slide by this share of their duration
+dip_snr_min = 4.0               # 3.5 tripled the false groups (0045)
+min_coverage = 0.75             # share of a box's bins on data (Review Focus 2)
+timing_tolerance = 0.5          # share of the duration a dip may sit off its predicted time
+depth_sigma = 2.5
+depth_tolerance = 0.1           # share of the depth added in quadrature for box mismatch
+veto_sigma = 3.0
+red_noise_clip_sigma = 5.0
+max_submultiple = 30
+alias_min_days = 40.0
+refine_steps = 21
+max_signals = 3
+continue_sde = 7.0              # the floor if LEO-Vetter rejects every null group; production runs take the
+                                # null threshold, never below this (0019, 0045)
+iter_mask_width = 2.0
+max_dips = 60                   # the strongest dips per star that are grouped
 min_points = 100                # binned points a star needs to be searched, as in search-v2
 
 [artefacts]
-artefact_window_days = 0.3      # provisional: bins on the real time, per sector and camera
-artefact_p = 1e-4               # provisional: a bin is flagged below this Poisson probability
+artefact_window_days = 0.15     # bins on the real time, per sector and camera
+artefact_p = 1e-10              # a bin is flagged below this Poisson probability
 
 [null]
 segment_gap_days = 0.5          # a sector splits into segments at every internal gap longer than this
@@ -71,9 +72,9 @@ sigma_p = 2.5                   # Coughlin et al. 2014
 sigma_t = 2.0
 
 [benchmark]
-provisional_sde = 9.0           # provisional; replaced by the null-calibrated threshold in production
+provisional_sde = 7.0           # non-production runs hold to it; production takes the null threshold
 required_recovery_snr = 12.0    # TOI "Planet SNR" at or above this must be recovered
-inject_period_log = true        # periods drawn log-uniform over [search]'s 40 to 300 days
+inject_period_log = true        # periods drawn log-uniform over [search]'s 40 to 500 days
 inject_rp_min_rearth = 0.5
 inject_rp_max_rearth = 16.0
 inject_u1 = 0.40

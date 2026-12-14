@@ -1,5 +1,6 @@
 """Synthetic light curves and catalog snapshots for tests."""
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -208,10 +209,19 @@ def relaxed_criteria(tmp_path: Path) -> Path:
     return path
 
 
+# The artefact rule the slice B fixtures are built for: a dip twelve synthetic stars share falls in one 0.3 d
+# bin. Decision 0045's narrower bins split those twelve dips, so the counts the tests pin hold only at this rule.
+FIXTURE_ARTEFACTS = {"artefact_window_days": 0.3, "artefact_p": 1e-4}
+
+
 def relaxed_b1(tmp_path: Path, *changes: tuple[str, str]) -> Path:
     """search-b1.toml with sample A's coverage rule relaxed so a two-sector synthetic star with a
-    sector from 1 to 5 counts, and each (old, new) of `changes` made."""
+    sector from 1 to 5 counts, the artefact rule at FIXTURE_ARTEFACTS, and each (old, new) of
+    `changes` made."""
     text = (ROOT / "criteria" / "search-b1.toml").read_text()
+    for key, value in FIXTURE_ARTEFACTS.items():
+        text, n = re.subn(rf"^{key} = \S+", f"{key} = {value}", text, flags=re.MULTILINE)
+        assert n == 1, key
     for old, new in (
         ("min_sectors = 4", "min_sectors = 2"),
         ("recent_sector_min = 97", "recent_sector_min = 1"),
