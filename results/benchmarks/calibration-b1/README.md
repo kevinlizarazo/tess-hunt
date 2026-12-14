@@ -30,6 +30,9 @@ star's groups or pairs were read.
 - `T13/threshold`: `tess-hunt triage threshold` on T13's 1,000 scrambled stars (not production) under
   `triage-b1.rubble05.toml`, with `null_leo.csv` holding LEO-Vetter's false-alarm verdict on each null group it
   judged. `T13/threshold-leo-v1` and `T12/threshold` are the same under `triage-b1.draft.toml`.
+- `T13/triage-final` and `T13/threshold-final`: the same two measurements at be6357a under `criteria/triage-b1.toml` as
+  committed (`triage-b1.final.toml` in the runs), which also leaves the flagged artefact times out of LEO-Vetter's
+  input (`exclude_artefacts`).
 - `T12/leo-diagnostic`: LEO-Vetter's metrics and per-transit arrays for T12's recovered injections and controls,
   replayed as the triage calibration replays them by `leo_metrics.py` (its output, `leo_metrics.json`, stayed in the
   cache; `leo_metrics_flat.csv` is its table), with a second verdict on each with the artefact rule's flagged bins

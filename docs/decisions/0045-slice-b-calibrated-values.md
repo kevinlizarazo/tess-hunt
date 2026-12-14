@@ -219,6 +219,31 @@ would need rerunning under it. This decision doesn't make it; the maintainer dec
 The maintainer answered yes on 2026-12-14: slice B's triage leaves the search's flagged artefact times out of
 LEO-Vetter's input. The change and its measurements follow in a section added to this record.
 
+## The maintainer's answer: artefact times left out of LEO-Vetter's input
+
+The change (be6357a, with ea73732): `criteria/triage-b1.toml` sets `exclude_artefacts = true` in `[leo_metrics]`.
+Wherever slice B runs LEO-Vetter's flux tests (the threshold, triage, triage completeness and this calibration's
+mode), a cadence whose observed time falls in a flagged artefact bin of the star's sector and camera is left out of
+LEO-Vetter's input, beside the known objects' transits. These are the bins and the test the search drops a dip by; in
+a null, a scrambled cadence is placed by its observed time. A triage refuses a threshold that differs from it on the
+switch or on the mask's code (`src/tess_hunt/leo_artefacts.py`), as it refuses a different `leo.py`. Slice A's
+criteria have no switch, and nothing it runs or accepts changes.
+
+Measured again on T13 at be6357a, not production
+([T13 triage, final](../../results/benchmarks/calibration-b1/T13/triage-final/summary.md)). These figures replace the
+LEO-Vetter ones under Triage above for the values as committed.
+
+- **Injections:** LEO-Vetter calls 137 of 257 planet candidates, against 101 with `rubble` 0.5 alone and 97 at
+  triage-v1's values. 105 fail and 15 are not judged (143 and 13 before).
+- **By test:** secondary fails 36 (74 before), non_unique 24 (39), chases 23 (32). data_gapped rises to 26 (9): an
+  injected transit on a flagged bin now leaves a gap in LEO-Vetter's input, and the test counts it.
+- **Controls:** all 7 required controls pass as planet candidates, NGTS-34 b among them (6 of 7 before).
+- **Threshold** ([threshold, final](../../results/benchmarks/calibration-b1/T13/threshold-final/threshold.json),
+  [verdicts](../../results/benchmarks/calibration-b1/T13/threshold-final/null_leo.csv)): the same 12 null groups
+  are judged, and none passes the false-alarm tests. The threshold stays at the floor, 7.0.
+
+The production threshold is counted at ea73732 or later, since a triage refuses one counted before the mask existed.
+
 ## Evidence
 
 - The calibration's tables, criteria and outputs:
@@ -228,6 +253,7 @@ LEO-Vetter's input. The change and its measurements follow in a section added to
 - The criteria: [`criteria/search-b1.toml`](../../criteria/search-b1.toml),
   [`criteria/triage-b1.toml`](../../criteria/triage-b1.toml).
 - The controls: [`benchmarks/known_long_planets.csv`](../../benchmarks/known_long_planets.csv).
+- The artefact mask: `src/tess_hunt/leo_artefacts.py` (be6357a, ea73732).
 - The script: [`benchmarks/longsearch_calibration.py`](../../benchmarks/longsearch_calibration.py); the triage mode:
   `src/tess_hunt/calibration.py`.
 - The whole-sample first passes: `20261117T171100Z-longsearch-fe55419-0fba` (before the fix, T0's bins) and
