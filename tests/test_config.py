@@ -28,14 +28,15 @@ def test_criteria_hash_is_of_file_bytes(tmp_path):
     assert criteria.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_triage_b1_is_triage_v1_with_rubble_and_wider_novelty_harmonics():
-    # Decision 0045: LEO-Vetter's rubble at 0.5 and novelty's harmonics out to 1/46; nothing else differs.
+def test_triage_b1_is_triage_v1_with_rubble_artefacts_left_out_and_wider_novelty_harmonics():
+    # Decision 0045: LEO-Vetter's rubble at 0.5, the search's artefact bins left out of its input, and
+    # novelty's harmonics out to 1/46; nothing else differs.
     v1 = load_criteria(ROOT / "criteria" / "triage-v1.toml").values
     b1 = load_criteria(ROOT / "criteria" / "triage-b1.toml").values
     assert set(b1) == set(v1)
     for section in ("threshold", "leo", "pixels"):
         assert b1[section] == v1[section]
-    assert b1["leo_metrics"] == {**v1["leo_metrics"], "rubble": 0.5}
+    assert b1["leo_metrics"] == {**v1["leo_metrics"], "rubble": 0.5, "exclude_artefacts": True}
     harmonics = b1["novelty"].pop("harmonics")
     assert harmonics == pytest.approx([1.0, 0.5, 2.0, 1 / 3, 3.0, *(1 / n for n in range(4, 47))])
     assert b1["novelty"] == {k: v for k, v in v1["novelty"].items() if k != "harmonics"}

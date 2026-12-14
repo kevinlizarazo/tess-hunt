@@ -24,12 +24,15 @@ from tess_hunt.benchmark import (
 )
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs
 from tess_hunt.config import Criteria, data_dir, lc_dir, load_criteria, runs_dir
+from tess_hunt.leo_artefacts import excludes_artefacts
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.pool import run_jobs
 from tess_hunt.provenance import repo_root, scrub, sha256_file, start_run
 from tess_hunt.recovery import classify
 from tess_hunt.search import read_threshold, search_star, star_params, stellar_density
 from tess_hunt.threshold import (
+    LEO_ARTEFACTS,
+    LEO_WRAPPER,
     check_leo_code,
     check_light_curves,
     check_mask_snapshot,
@@ -129,7 +132,14 @@ def replay_job(job: dict) -> dict:
         # LEO-Vetter detrends for itself, so it gets the planted light curve before detrending, as
         # triage hands it the fetched one.
         flux, outcome, _ = judge_flux(
-            planted, star, signal.ephemeris(), others, job["known"], crit["detrend"], job["triage"]
+            planted,
+            star,
+            signal.ephemeris(),
+            others,
+            job["known"],
+            crit["detrend"],
+            job["triage"],
+            job.get("leo_artefacts"),
         )
     except Exception as exc:  # one bad injection must not stop the run; it is recorded
         return {**base, "replay": "error", "replay_reason": scrub(f"{type(exc).__name__}: {exc}")}
@@ -302,6 +312,7 @@ def _replays(
             }
             for r in rows
         ]
+    leave_out = excludes_artefacts(crit_triage)
     jobs = [
         {
             "row": row,
@@ -312,6 +323,9 @@ def _replays(
             "triage": crit_triage.values,
             "level": level,
             **more,
+            # With the switch on, the bins the inject run dropped dips in, as triage leaves out its
+            # search's.
+            "leo_artefacts": more.get("artefacts") if leave_out else None,
         }
         for row, more in zip(rows, extra, strict=True)
     ]
@@ -437,7 +451,7 @@ def _refuse(args, inject: dict, triaged: dict, crit_triage: Criteria) -> tuple[C
     check_triage_criteria(
         triaged["criteria"][1], crit_triage, ("leo", "leo_metrics", "novelty"), judged
     )
-    problems = check_leo_code(triaged, repo_root())
+    problems = check_leo_code(triaged, repo_root(), LEO_WRAPPER, LEO_ARTEFACTS)
     if problems:
         raise SystemExit(f"LEO-Vetter would not judge as in {judged}: " + "; ".join(problems))
     return crit_search, float(threshold["threshold"])
@@ -449,6 +463,11 @@ def cmd_triage_completeness(args) -> int:
     crit_triage = load_criteria(args.criteria_triage)
     crit_search, level = _refuse(args, inject, triaged, crit_triage)
     artefacts = _artefact_bins(args.inject_run, inject, crit_search)
+    if artefacts is None and excludes_artefacts(crit_triage):
+        raise SystemExit(
+            f"{args.criteria_triage.name} sets [leo_metrics] exclude_artefacts, but "
+            f"{args.inject_run.name} has no artefact bins to leave out"
+        )
     searched, recovered = _recovered(args.inject_run, args.workers)
     run = start_run(
         "benchmark-triage-completeness", [crit_search, crit_triage], args.production, sys.argv

@@ -833,3 +833,177 @@ def test_triage_refuses_a_longsearch_run_under_slice_a_threshold(tmp_path, monke
     with pytest.raises(SystemExit, match="ran other criteria .* ran other code than the null"):
         main(argv)
     assert no_triage_run(tmp_path)
+
+
+B1 = load_criteria(ROOT / "criteria" / "search-b1.toml")
+TRIAGE_B1 = ROOT / "criteria" / "triage-b1.toml"
+WINDOW = B1["artefacts"]["artefact_window_days"]
+# Every star's cameras: tess-point places them on camera 2 in sectors 1 and 2.
+CAMERAS = {1: 2, 2: 2, 98: 1}
+B1_SEARCH = {"file": "criteria/search-b1.toml", "sha256": B1.sha256}
+
+
+def bin_start(t: float, grid: int) -> float:
+    offset = 0.5 * grid * WINDOW
+    return np.floor((t - offset) / WINDOW) * WINDOW + offset
+
+
+def in_bin(time, sector, s: int, t: float, grid: int) -> np.ndarray:
+    lo = bin_start(t, grid)
+    return (sector == s) & (time >= lo) & (time < lo + WINDOW)
+
+
+# Bins on both grids on the stars' camera in sector 1, and one on another camera in sector 2.
+ARTEFACT_ROWS = [
+    {"grid": g, "sector": s, "camera": c, "t_bin": bin_start(t, g)}
+    | {"n_stars": 12, "expected": 0.5, "p": 1e-12}
+    for g, s, c, t in [(0, 1, 2, 1330.0), (1, 1, 2, 1335.0), (0, 2, 4, 1355.0)]
+]
+TOI_ON_13 = pd.DataFrame(
+    [
+        {"ra": 9.0, "dec": -70.0, "tic": 13, "duration": 0.1, "depth_ppm": 1000.0}
+        | {"source": "TOI", "kind": "candidate", "name": "TOI-7.01", "period": 9.0, "t0": 1326.5}
+    ]
+)[KNOWN_COLUMNS]
+
+
+def without_switch(tmp: Path) -> Path:
+    """triage-b1 with no exclude_artefacts key, which leaves the switch off."""
+    text = TRIAGE_B1.read_text()
+    assert "\nexclude_artefacts = true\n" in text
+    path = tmp / "triage-b1-off.toml"
+    path.write_text(text.replace("\nexclude_artefacts = true\n", "\n"))
+    return path
+
+
+def slice_b(tmp_path, monkeypatch, criteria=TRIAGE_B1, counted_under=None):
+    """setup's search as a slice B longsearch run that made its own artefact bins, its threshold
+    counted under `counted_under` (by default `criteria`), and triage under `criteria`; then what
+    LEO-Vetter was given for each signal."""
+    argv, _ = setup(tmp_path, monkeypatch, masks_known=TOI_ON_13)
+    runs = tmp_path / "data" / "runs"
+    code = longsearch.code_sha256(ROOT)
+    edit_json(
+        runs / "s1" / "provenance.json",
+        lambda p: p.update(
+            run_id="s1",
+            stage="longsearch",
+            criteria=[B1_SEARCH],
+            search_code_sha256=code,
+            artefacts={**B1["artefacts"], "run_id": "s1"},
+        ),
+    )
+    table = pd.DataFrame(ARTEFACT_ROWS, columns=longsearch.ARTEFACT_COLUMNS)
+    table.to_parquet(runs / "s1" / "artefacts.parquet")
+    edit_json(
+        runs / THRESHOLD_RUN / "threshold.json",
+        lambda t: t.update(search_criteria_sha256=B1.sha256, search_code_sha256=code),
+    )
+    counted = Path(counted_under or criteria)
+    entry = {"file": str(counted), "sha256": load_criteria(counted).sha256}
+    edit_json(
+        runs / THRESHOLD_RUN / "provenance.json", lambda p: p.update(criteria=[B1_SEARCH, entry])
+    )
+    monkeypatch.setattr(
+        longsearch, "cameras", lambda stars: {int(s["tic"]): CAMERAS for s in stars}
+    )
+    given = {}
+
+    def leo(lc, star, eph, others, exclude, crit_detrend, crit_triage, fa_only=False):
+        given[(int(star["tic"]), eph.period)] = (lc, exclude)
+        return passed("leo_flux", "planet candidate", disposition="PC"), LeoOutcome("PC"), tlc()
+
+    monkeypatch.setattr(triage, "leo_flux", leo)
+    return [*argv, "--criteria-triage", str(criteria)], given
+
+
+@pytest.mark.parametrize("switch", [True, False])
+def test_slice_b_triage_leaves_the_searchs_artefact_bins_out_of_leo_vetters_input(
+    tmp_path, monkeypatch, switch
+):
+    criteria = TRIAGE_B1 if switch else without_switch(tmp_path)
+    argv, given = slice_b(tmp_path, monkeypatch, criteria)
+    assert main(argv) == 0
+    lc = make_lc(sectors=(1, 2, 98), tic=13)
+    flagged = in_bin(lc.time, lc.sector, 1, 1330.0, 0) | in_bin(lc.time, lc.sector, 1, 1335.0, 1)
+    # The bin on another camera than the stars' covers cadences too, and they stay.
+    assert flagged.sum() >= 14 and in_bin(lc.time, lc.sector, 2, 1355.0, 0).any()
+    width = B1["detrend"]["known_mask_width"]
+    toi = in_transit(lc.time, Ephemeris(9.0, 1326.5, 0.1), width)
+    assert toi.any() and (toi & ~flagged).any()
+    assert sorted(given) == [(11, 3.0), (12, 4.0), (13, 5.0), (13, 7.3)]
+    for (tic, _), (judged, exclude) in given.items():
+        np.testing.assert_array_equal(judged.time, lc.time)
+        known = toi if tic == 13 else np.zeros(len(lc.time), bool)
+        np.testing.assert_array_equal(exclude, known | flagged if switch else known)
+    inputs = json.loads((latest_triage(tmp_path) / "provenance.json").read_text())["inputs"]
+    if switch:
+        artefacts = tmp_path / "data" / "runs" / "s1" / "artefacts.parquet"
+        assert inputs["search_artefacts"]["sha256"] == sha256_file(artefacts)
+    else:
+        assert "search_artefacts" not in inputs
+
+
+def read_from_another_run(tmp: Path) -> None:
+    """The search read its bins from run a1, whose file changed since."""
+    source = tmp / "data" / "runs" / "a1"
+    source.mkdir()
+    table = pd.DataFrame(ARTEFACT_ROWS, columns=longsearch.ARTEFACT_COLUMNS)
+    table.to_parquet(source / "artefacts.parquet")
+    read = {"file": "artefacts.parquet", "sha256": sha256_file(source / "artefacts.parquet")}
+
+    def change(p):
+        p["artefacts"]["run_id"] = "a1"
+        p["inputs"]["artefacts"] = read
+
+    edit_json(tmp / "data" / "runs" / "s1" / "provenance.json", change)
+    table.head(1).to_parquet(source / "artefacts.parquet")
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            lambda tmp: (tmp / "data" / "runs" / "s1" / "artefacts.parquet").unlink(),
+            "s1 has no artefacts.parquet",
+        ),
+        (read_from_another_run, "a1/artefacts.parquet is not the artefact file s1 read"),
+        (
+            lambda tmp: edit_json(
+                tmp / "data" / "runs" / THRESHOLD_RUN / "provenance.json",
+                lambda p: p["git"].update(dirty_paths=["src/tess_hunt/leo_artefacts.py"]),
+            ),
+            f"LEO-Vetter would not judge as in {THRESHOLD_RUN}: src/tess_hunt/leo_artefacts.py "
+            "had uncommitted changes",
+        ),
+    ],
+)
+def test_slice_b_triage_refuses_artefact_bins_or_a_mask_it_cannot_trust(
+    tmp_path, monkeypatch, change, message
+):
+    argv, given = slice_b(tmp_path, monkeypatch)
+    change(tmp_path)
+    with pytest.raises(SystemExit, match=message):
+        main(argv)
+    assert no_triage_run(tmp_path) and not given
+
+
+def test_triage_refuses_a_threshold_counted_with_the_switch_set_otherwise(tmp_path, monkeypatch):
+    argv, given = slice_b(tmp_path, monkeypatch, counted_under=without_switch(tmp_path))
+    with pytest.raises(SystemExit, match=r"must set \[leo\] and \[leo_metrics\]"):
+        main(argv)
+    assert no_triage_run(tmp_path) and not given
+
+
+def test_triage_with_the_switch_on_refuses_a_search_with_no_artefact_bins(tmp_path, monkeypatch):
+    # Slice A's search makes no artefact bins, so the switch would leave nothing out.
+    argv, calls = setup(tmp_path, monkeypatch)
+    entry = {"file": str(TRIAGE_B1), "sha256": load_criteria(TRIAGE_B1).sha256}
+    edit_json(
+        tmp_path / "data" / "runs" / THRESHOLD_RUN / "provenance.json",
+        lambda p: p.update(criteria=[p["criteria"][0], entry]),
+    )
+    message = "triage-b1.toml sets .* exclude_artefacts, but s1 has no artefact bins to leave out"
+    with pytest.raises(SystemExit, match=message):
+        main([*argv, "--criteria-triage", str(TRIAGE_B1)])
+    assert no_triage_run(tmp_path) and not calls

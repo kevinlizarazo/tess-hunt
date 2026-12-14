@@ -4,6 +4,7 @@ literature search, down to a shortlist (docs/design.md, section 4.1)."""
 import json
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ from tess_hunt.config import Criteria, data_dir, lc_dir, load_criteria, runs_dir
 from tess_hunt.detrend import known_mask
 from tess_hunt.ephemeris import Ephemeris, transit_times_in_data
 from tess_hunt.leo import LeoOutcome, leo_flux
+from tess_hunt.leo_artefacts import artefact_mask, bins_by_star, excludes_artefacts
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.novelty import check_novelty
 from tess_hunt.pixels import pixel_check
@@ -25,7 +27,10 @@ from tess_hunt.pool import run_jobs
 from tess_hunt.provenance import publish_run, repo_root, scrub, sha256_file, start_run
 from tess_hunt.search import read_threshold
 from tess_hunt.threshold import (
+    LEO_ARTEFACTS,
+    LEO_WRAPPER,
     all_thresholds,
+    artefact_file,
     check_leo_code,
     check_light_curves,
     check_mask_snapshot,
@@ -108,10 +113,14 @@ def judge_flux(
     known: list[Ephemeris],
     crit_detrend: dict,
     crit_triage: dict,
+    artefacts: Mapping | None = None,
 ) -> tuple[CheckResult, LeoOutcome | None, TCELightCurve | None]:
     """LEO-Vetter's flux tests on one signal as triage runs them: the known objects' transits excluded,
-    the star's other signals dropped, and anything raised counted as inconclusive."""
+    and with `artefacts` (the star's flagged bins, cameras and window) the cadences in the search's
+    artefact bins too, the star's other signals dropped, and anything raised counted as inconclusive."""
     exclude = known_mask(lc.time, known, crit_detrend["known_mask_width"])
+    if artefacts is not None:
+        exclude |= artefact_mask(lc.time, lc.sector, artefacts)
     try:
         return leo_flux(lc, star, eph, others, exclude, crit_detrend, crit_triage)
     except Exception as exc:
@@ -131,7 +140,14 @@ def _leo_star_job(job: dict) -> list[dict]:
         eph = _eph(row)
         others = [_eph(o) for o in rows if o["rank"] != row["rank"]]
         result, outcome, tlc = judge_flux(
-            lc, star, eph, others, job["known"], job["detrend"], job["triage"]
+            lc,
+            star,
+            eph,
+            others,
+            job["known"],
+            job["detrend"],
+            job["triage"],
+            job.get("leo_artefacts"),
         )
         out.append(
             {
@@ -216,7 +232,7 @@ def _refuse(args, search_prov: dict, threshold: dict, crit_triage: Criteria) -> 
     check_triage_criteria(
         threshold_prov["criteria"][1], crit_triage, ("leo", "leo_metrics"), args.threshold.name
     )
-    problems = check_leo_code(threshold_prov, repo_root())
+    problems = check_leo_code(threshold_prov, repo_root(), LEO_WRAPPER, LEO_ARTEFACTS)
     if problems:
         raise SystemExit(
             f"LEO-Vetter would not judge as in {args.threshold.name}: " + "; ".join(problems)
@@ -358,6 +374,9 @@ def cmd_run(args) -> int:
     # LEO-Vetter and the transit counts must see the light curves the search found the signals in.
     tics = sorted({int(t) for t in signals["tic"]})
     check_light_curves(pd.read_parquet(args.search / "stars.parquet"), tics, args.workers, "search")
+    artefacts = None
+    if excludes_artefacts(crit_triage):
+        artefacts = artefact_file(args.search, search_prov, args.criteria_triage)
     run = start_run("triage", [crit_search, crit_triage], args.production, sys.argv)
     run.record("search_run", args.search.resolve().name)
     run.record(
@@ -372,6 +391,8 @@ def cmd_run(args) -> int:
         run.record_input(name, path)
     for name, path in snapshot_inputs(args.mask_catalogs).items():
         run.record_input(f"mask_{name}", path)
+    if artefacts is not None:
+        run.record_input("search_artefacts", artefacts)
     stars = pd.read_parquet(args.targets).set_index("tic")
     novelty_cfg, match = crit_triage["novelty"], crit_search["match"]
     evidence: dict[tuple[int, int], dict] = {}
@@ -393,6 +414,10 @@ def cmd_run(args) -> int:
     # As the search masked them: known planets and candidates, not the TCE or binary rows.
     mask_sources = tuple(detrend_cfg["mask_sources"])
     fallback = detrend_cfg["fallback_duration_days"]
+    bins = {}
+    if artefacts is not None:
+        window = crit_search["artefacts"]["artefact_window_days"]
+        bins = bins_by_star(pd.read_parquet(artefacts), window, [_star(stars, t) for t in tics])
     jobs = [
         {
             "star": _star(stars, int(tic)),
@@ -400,6 +425,7 @@ def cmd_run(args) -> int:
             "known": known_ephemerides(masks, int(tic), fallback, mask_sources),
             "detrend": detrend_cfg,
             "triage": crit_triage.values,
+            "leo_artefacts": bins.get(int(tic)),
         }
         for tic, group in signals.groupby("tic")
     ]

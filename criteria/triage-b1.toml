@@ -1,6 +1,6 @@
 # Triage criteria for slice B, version 1 (M6, decision 0045): triage-v1's values, with novelty's harmonics
-# widened to 1/46 and LEO-Vetter's rubble at 0.5. Decision 0045 measured them on the calibration's recovered
-# injections and the positive controls.
+# widened to 1/46, LEO-Vetter's rubble at 0.5 and the search's flagged artefact times left out of LEO-Vetter's
+# input. Decision 0045 measured them on the calibration's recovered injections and the positive controls.
 # Changing a value after any result exists needs a docs/decisions entry first.
 
 [threshold]
@@ -54,6 +54,9 @@ hold_out_durations = 2.0         # around each transit, left out of the trend
 default_e_rad_fraction = 0.1     # when the TIC gives no radius error
 default_e_mass_fraction = 0.1
 default_e_teff = 150.0           # K
+# Ours: the cadences in the bins where the search drops a dip as an artefact are left out of LEO-Vetter's input,
+# as the known objects' transits are; left in, it reads them as a secondary eclipse or a rival event (0045).
+exclude_artefacts = true
 
 [pixels]
 max_offset_arcsec = 15.0         # LEO-Vetter's published rule

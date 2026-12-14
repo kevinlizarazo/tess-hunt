@@ -321,6 +321,11 @@ def test_triage_completeness_with_nothing_recovered_writes_empty_shares(tmp_path
             lambda p: p["git"].update(dirty_paths=["src/tess_hunt/leo.py"]),
             "leo.py had uncommitted changes",
         ),
+        # The mask of LEO-Vetter's input is checked as the wrapper is.
+        (
+            lambda p: p["git"].update(dirty_paths=["src/tess_hunt/leo_artefacts.py"]),
+            "leo_artefacts.py had uncommitted changes",
+        ),
     ],
 )
 def test_triage_completeness_refuses_another_lock_or_wrapper(
@@ -358,6 +363,37 @@ def test_triage_completeness_refuses_other_triage_criteria(
         assert not completeness_runs(tmp_path)
     else:
         assert main(argv) == 0
+
+
+def switched_on(tmp: Path, text: str | None = None) -> Path:
+    """`text` (triage-v1 by default) with exclude_artefacts on in [leo_metrics]."""
+    text = text or (ROOT / "criteria" / "triage-v1.toml").read_text()
+    assert "\n\n[pixels]\n" in text
+    path = tmp / "triage-switched.toml"
+    path.write_text(text.replace("\n\n[pixels]\n", "\nexclude_artefacts = true\n\n[pixels]\n"))
+    return path
+
+
+def judged_under(tmp: Path, run: str, criteria: Path) -> None:
+    """The triage run `run` judged under `criteria`."""
+    entry = {"file": str(criteria), "sha256": load_criteria(criteria).sha256}
+    edit_json(
+        tmp / "data/runs" / run / "provenance.json",
+        lambda p: p.update(criteria=[p["criteria"][0], entry]),
+    )
+
+
+def test_triage_completeness_with_the_switch_on_refuses_an_inject_run_with_no_bins(
+    tmp_path, monkeypatch, m2
+):
+    # Slice A's inject run dropped no dip in an artefact bin, so the switch would leave nothing out.
+    argv, calls = setup(tmp_path, monkeypatch, m2)
+    criteria = switched_on(tmp_path)
+    judged_under(tmp_path, TRIAGE_RUN, criteria)
+    message = f"triage-switched.toml sets .* but {INJECT_RUN} has no artefact bins to leave out"
+    with pytest.raises(SystemExit, match=message):
+        main([*argv, "--criteria-triage", str(criteria)])
+    assert not completeness_runs(tmp_path) and not calls
 
 
 def rewrite_threshold(tmp: Path) -> None:
@@ -867,6 +903,47 @@ def test_triage_completeness_replays_a_slice_b_inject_run(tmp_path, monkeypatch,
     assert "a statistic (its group's combined depth" in summary and "SDE" not in summary
 
 
+def in_artefact_bin(lc: LightCurve) -> np.ndarray:
+    """The cadences in slice_b's one flagged bin: sector 1, on CAMERA, over DIP_TIME."""
+    lo = np.floor(DIP_TIME / RULE["artefact_window_days"]) * RULE["artefact_window_days"]
+    return (lc.sector == 1) & (lc.time >= lo) & (lc.time < lo + RULE["artefact_window_days"])
+
+
+def leo_spy(monkeypatch) -> list:
+    given = []
+
+    def fake_leo(lc, star, eph, others, exclude, crit_detrend, crit_triage, fa_only=False):
+        given.append({"time": lc.time, "exclude": exclude})
+        return passed("leo_flux", "planet candidate", disposition="PC"), LeoOutcome("PC"), None
+
+    monkeypatch.setattr(triage, "leo_flux", fake_leo)
+    return given
+
+
+@pytest.mark.parametrize("mode", ["triage-calibration", "triage-completeness"])
+@pytest.mark.parametrize("switch", [True, False])
+def test_a_slice_b_replay_leaves_the_inject_runs_artefact_bins_out_of_leo_vetters_input(
+    tmp_path, monkeypatch, slice_b, mode, switch
+):
+    argv, _ = setup_b(tmp_path, monkeypatch, slice_b, mode)
+    if switch:
+        criteria = switched_on(tmp_path)
+        if mode == "triage-completeness":
+            judged_under(tmp_path, B1_TRIAGE_RUN, criteria)
+            argv += ["--criteria-triage", str(criteria)]
+        else:
+            argv[argv.index("--criteria-triage") + 1] = str(criteria)
+    given = leo_spy(monkeypatch)
+    assert main(argv) == 0
+    lc = LightCurve.load(tmp_path / "data" / "lc" / "1.npz")
+    flagged = in_artefact_bin(lc)
+    assert flagged.sum() >= 14
+    [judged] = given
+    np.testing.assert_array_equal(judged["time"], lc.time)
+    # Nothing on the star is catalogued, so the switch decides the whole mask.
+    np.testing.assert_array_equal(judged["exclude"], flagged if switch else np.zeros_like(flagged))
+
+
 def test_slice_a_triage_completeness_keeps_its_period_edges(tmp_path, monkeypatch, m2):
     argv, _ = setup(tmp_path, monkeypatch, m2)
     assert main(argv) == 0
@@ -1064,4 +1141,81 @@ def test_calibration_mode_needs_the_controls_runs_inputs(tmp_path, monkeypatch, 
     argv, seen = controls_run(tmp_path, monkeypatch)
     with pytest.raises(SystemExit, match="--controls-run needs --control-targets and --mask"):
         main(without_flag(argv, flag))
+    assert not runs_of(tmp_path, "benchmark-triage-calibration") and not seen
+
+
+# A first-grid bin on the host's camera in sector 1, clear of the inner planet's transits and the
+# control's own.
+CONTROL_BIN_TIME = 1331.0
+
+
+def controls_with_bins(tmp_path, monkeypatch) -> tuple[list[str], list]:
+    """controls_run's run with the artefact bins it made, judged under triage-v1 with the switch on."""
+    argv, seen = controls_run(tmp_path, monkeypatch)
+    run = tmp_path / "data" / "runs" / CONTROLS_RUN
+    edit_json(
+        run / "provenance.json", lambda p: p.update(artefacts={**RULE, "run_id": CONTROLS_RUN})
+    )
+    window = RULE["artefact_window_days"]
+    row = {"grid": 0, "sector": 1, "camera": CAMERA}
+    row |= {"t_bin": np.floor(CONTROL_BIN_TIME / window) * window}
+    row |= {"n_stars": 12, "expected": 0.5, "p": 1e-9}
+    pd.DataFrame([row], columns=longsearch.ARTEFACT_COLUMNS).to_parquet(run / "artefacts.parquet")
+    monkeypatch.setattr(
+        longsearch, "cameras", lambda stars: {int(s["tic"]): {1: CAMERA} for s in stars}
+    )
+    argv[argv.index("--criteria-triage") + 1] = str(switched_on(tmp_path))
+    return argv, seen
+
+
+def read_bins_from_a_run_that_has_none(provenance: dict) -> None:
+    provenance["artefacts"] = {**RULE, "run_id": ARTEFACTS_RUN}
+    provenance["inputs"]["artefacts"] = {"file": "artefacts.parquet", "sha256": "0" * 64}
+
+
+def test_calibration_mode_leaves_the_controls_runs_artefact_bins_out_of_leo_vetters_input(
+    tmp_path, monkeypatch
+):
+    argv, seen = controls_with_bins(tmp_path, monkeypatch)
+    assert main(argv) == 0
+    lc = LightCurve.load(tmp_path / "data" / "lc" / "7.npz")
+    window = RULE["artefact_window_days"]
+    lo = np.floor(CONTROL_BIN_TIME / window) * window
+    flagged = (lc.sector == 1) & (lc.time >= lo) & (lc.time < lo + window)
+    width = load_criteria(ROOT / "criteria" / "search-b1.toml")["detrend"]["known_mask_width"]
+    inner = in_transit(lc.time, INNER, width)
+    assert flagged.sum() >= 14 and not (flagged & inner).any()
+    [judged] = seen
+    np.testing.assert_array_equal(judged["exclude"], inner | flagged)
+    [run] = runs_of(tmp_path, "benchmark-triage-calibration")
+    provenance = json.loads((run / "provenance.json").read_text())
+    artefacts = tmp_path / "data" / "runs" / CONTROLS_RUN / "artefacts.parquet"
+    assert provenance["inputs"]["controls_run_artefacts"]["sha256"] == sha256_file(artefacts)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            lambda tmp: (tmp / "data/runs" / CONTROLS_RUN / "artefacts.parquet").unlink(),
+            f"{CONTROLS_RUN} has no artefacts.parquet",
+        ),
+        # A run that names no artefact bins: the switch would leave nothing out.
+        (
+            edit_controls_run(lambda p: p.pop("artefacts")),
+            f"sets .* exclude_artefacts, but {CONTROLS_RUN} has no artefact bins to leave out",
+        ),
+        (
+            edit_controls_run(read_bins_from_a_run_that_has_none),
+            f"{ARTEFACTS_RUN}/artefacts.parquet is not the artefact file {CONTROLS_RUN} read",
+        ),
+    ],
+)
+def test_calibration_mode_refuses_controls_bins_it_cannot_trust_with_the_switch_on(
+    tmp_path, monkeypatch, change, message
+):
+    argv, seen = controls_with_bins(tmp_path, monkeypatch)
+    change(tmp_path)
+    with pytest.raises(SystemExit, match=message):
+        main(argv)
     assert not runs_of(tmp_path, "benchmark-triage-calibration") and not seen

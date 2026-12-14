@@ -31,10 +31,12 @@ from tess_hunt.completeness import (
 )
 from tess_hunt.config import Criteria, lc_dir, load_criteria, runs_dir
 from tess_hunt.ephemeris import Ephemeris, ephemeris_match
+from tess_hunt.leo_artefacts import bins_by_star, excludes_artefacts
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.pool import run_jobs
 from tess_hunt.provenance import repo_root, scrub, sha256_file, start_run
 from tess_hunt.threshold import (
+    artefact_file,
     check_light_curves,
     check_mask_snapshot,
     check_reproducible,
@@ -111,7 +113,14 @@ def control_job(job: dict) -> dict:
         lc = LightCurve.load(lc_dir() / f"{job['tic']}.npz")
         others = [_eph(o) for o in job["others"]]
         flux, outcome, _ = judge_flux(
-            lc, job["star"], _eph(signal), others, job["known"], job["detrend"], job["triage"]
+            lc,
+            job["star"],
+            _eph(signal),
+            others,
+            job["known"],
+            job["detrend"],
+            job["triage"],
+            job.get("leo_artefacts"),
         )
     except Exception as exc:  # one bad control must not stop the run; it is recorded
         return {**base, "judged": "error", "judged_reason": scrub(f"{type(exc).__name__}: {exc}")}
@@ -241,6 +250,8 @@ class Controls:
     table: pd.DataFrame
     jobs: list[dict]
     stars: pd.DataFrame
+    # The file of the bins the run dropped dips in, when the triage criteria leave them out.
+    artefacts: Path | None = None
     results: list = field(default_factory=list)
 
     @classmethod
@@ -265,6 +276,9 @@ class Controls:
         crit = load_criteria(path) if path.is_file() else None
         if crit is None or crit.sha256 != entry["sha256"]:
             raise SystemExit(f"the search criteria file changed since {name} ran")
+        artefacts = None
+        if excludes_artefacts(crit_triage):
+            artefacts = artefact_file(run_dir, controls, args.criteria_triage)
         ran = controls.get("threshold")
         # As longsearch held its controls: to the threshold it ran at, or provisional_sde without one.
         level = float(ran["value"]) if ran else float(crit["benchmark"]["provisional_sde"])
@@ -287,6 +301,13 @@ class Controls:
         )
         stars = pd.read_parquet(args.control_targets).set_index("tic")
         known = load_known(args.mask_catalogs)
+        bins = {}
+        if artefacts is not None:
+            window = crit["artefacts"]["artefact_window_days"]
+            hosts_judged = sorted({int(t) for t in recovered["tic"]})
+            bins = bins_by_star(
+                pd.read_parquet(artefacts), window, [_star(stars, t) for t in hosts_judged]
+            )
         jobs = []
         for r in recovered.to_dict("records"):
             tic, rank = int(r["tic"]), int(r["rank"])
@@ -301,9 +322,10 @@ class Controls:
                     "star": _star(stars, tic),
                     "detrend": crit["detrend"],
                     "triage": crit_triage.values,
+                    "leo_artefacts": bins.get(tic),
                 }
             )
-        return cls(args, crit, level, table, jobs, stars)
+        return cls(args, crit, level, table, jobs, stars, artefacts)
 
     def record(self, run) -> None:
         args = self.args
@@ -313,6 +335,8 @@ class Controls:
         run.record_input("control_targets", args.control_targets)
         for name, path in snapshot_inputs(args.mask_catalogs).items():
             run.record_input(f"mask_{name}", path)
+        if self.artefacts is not None:
+            run.record_input("controls_run_artefacts", self.artefacts)
 
     def judge(self, crit_triage: Criteria) -> None:
         self.results = run_jobs(control_job, self.jobs, self.args.workers)

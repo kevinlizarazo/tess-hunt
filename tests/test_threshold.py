@@ -20,6 +20,8 @@ from tess_hunt.leo import LeoOutcome
 from tess_hunt.provenance import sha256_file
 from tess_hunt.search import search_code_sha256, search_input, search_star
 from tess_hunt.threshold import (
+    LEO_ARTEFACTS,
+    LEO_WRAPPER,
     _leo_job,
     _own_transits_job,
     all_thresholds,
@@ -254,6 +256,28 @@ def test_check_leo_code_refuses_a_wrapper_it_cannot_trace(leo_repo, state, messa
     root, provenance = leo_repo
     problems = check_leo_code({**provenance, "git": {**provenance["git"], **state}}, root)
     assert len(problems) == 1 and message in problems[0], problems
+
+
+def test_check_leo_code_checks_the_mask_of_leo_vetters_input_beside_the_wrapper(leo_repo):
+    root, before = leo_repo
+    mask = root / LEO_ARTEFACTS
+    mask.write_text("GRIDS = (0, 1)\n")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "mask")
+    after = {**before, "git": {"commit": git(root, "rev-parse", "HEAD"), "dirty_paths": []}}
+    assert check_leo_code(after, root, LEO_WRAPPER, LEO_ARTEFACTS) == []
+    # A run made before the mask existed fails the check, as does a mask changed since the run.
+    old = before["git"]["commit"][:7]
+    assert check_leo_code(before, root, LEO_WRAPPER, LEO_ARTEFACTS) == [
+        f"{LEO_ARTEFACTS} at {old} cannot be read from this checkout"
+    ]
+    mask.write_text("GRIDS = (0,)\n")
+    new = after["git"]["commit"][:7]
+    assert check_leo_code(after, root, LEO_WRAPPER, LEO_ARTEFACTS) == [
+        f"{LEO_ARTEFACTS} differs from the one at {new}"
+    ]
+    # Called with no wrapper, it checks leo.py alone, as before.
+    assert check_leo_code(after, root) == []
 
 
 def stars_table(lc_sha256: dict, status=None) -> pd.DataFrame:
@@ -981,3 +1005,167 @@ def test_threshold_traces_a_longsearch_null_with_its_artefact_bins(tmp_path, mon
         assert own["built"] is False and own["reason"] == "the unscrambled search found no signal"
     else:
         assert own["built"] is True and own["overlap"] == 1.0 and abs(own["period"] - 70.0) < 0.1
+
+
+TRIAGE_B1 = ROOT / "criteria" / "triage-b1.toml"
+WINDOW = B1["artefacts"]["artefact_window_days"]
+
+
+def bin_at(t: float, grid: int) -> int:
+    return math.floor((t - 0.5 * grid * WINDOW) / WINDOW)
+
+
+def in_bin(lc, sector: int, t: float, grid: int) -> np.ndarray:
+    """The cadences of `lc` in `sector` inside the bin of `grid` that holds time `t`."""
+    lo = bin_at(t, grid) * WINDOW + 0.5 * grid * WINDOW
+    return (lc.sector == sector) & (lc.time >= lo) & (lc.time < lo + WINDOW)
+
+
+def test_leo_job_masks_a_scrambled_cadence_by_the_time_it_was_observed(tmp_path, monkeypatch):
+    lc = save_star(tmp_path, monkeypatch, sectors=(1, 2, 3, 4, 5, 6), noise_ppm=300.0, seed=6)
+    # Bins on both grids on the star's camera in sector 2, one on the unplaced camera in sector 4,
+    # and one on camera 2 in sector 4, where tess-point places the star in no camera.
+    flagged = {
+        (0, 2, 2): {bin_at(1355.0, 0)},
+        (1, 2, 2): {bin_at(1360.0, 1)},
+        (0, 4, longsearch.UNPLACED): {bin_at(1410.0, 0)},
+        (0, 4, 2): {bin_at(1412.0, 0)},
+    }
+    bins = {"flagged": flagged, "cameras": {1: 2, 2: 2, 3: 2}, "window": WINDOW}
+    calls = []
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    _leo_job(leo_job(search=B1.values, leo_artefacts=bins))
+    scrambled, known, order = longsearch.search_input(lc, KNOWN, B1.values, 3)
+    observed = in_bin(lc, 2, 1355.0, 0) | in_bin(lc, 2, 1360.0, 1) | in_bin(lc, 4, 1410.0, 0)
+    assert observed.sum() >= 3 * 7 and not (observed & in_bin(lc, 4, 1412.0, 0)).any()
+    (call,) = calls
+    np.testing.assert_array_equal(call["lc"].time, scrambled.time)
+    np.testing.assert_array_equal(call["exclude"], known | observed[order])
+    # The scramble moved those cadences, so the bins read on the scrambled times would mask others.
+    masked = observed[order]
+    assert (scrambled.time[masked] != lc.time[order][masked]).all()
+    on_scrambled = in_bin(scrambled, 2, 1355.0, 0) | in_bin(scrambled, 2, 1360.0, 1)
+    on_scrambled |= in_bin(scrambled, 4, 1410.0, 0)
+    assert not np.array_equal(on_scrambled, masked)
+
+
+def test_leo_job_without_bins_excludes_only_the_known_objects(tmp_path, monkeypatch):
+    lc = save_star(tmp_path, monkeypatch)
+    calls = []
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    _leo_job(leo_job(search=B1.values, leo_artefacts=None))
+    _, exclude = search_input(lc, KNOWN, B1.values, 3)
+    (call,) = calls
+    np.testing.assert_array_equal(call["exclude"], exclude)
+
+
+NOISE_GROUP = {
+    **{"period": 61.2, "t0": 1330.0, "duration": 0.25},
+    **{"dip_t": [1330.0, 1391.2, 1452.4], "dip_sectors": [1, 3, 5], "aliases": [122.4]},
+}
+NOISE = dict(sectors=(1, 3, 5), noise_ppm=300.0, seed=5)
+# One first-grid bin in sector 1 on the star's camera, and one in sector 3 on another camera.
+ARTEFACT_ROWS = [
+    {"grid": 0, "sector": 1, "camera": 2, "t_bin": bin_at(1330.0, 0) * WINDOW},
+    {"grid": 0, "sector": 3, "camera": 4, "t_bin": bin_at(1385.0, 0) * WINDOW},
+]
+ARTEFACT_ROWS = [r | {"n_stars": 12, "expected": 0.5, "p": 1e-12} for r in ARTEFACT_ROWS]
+
+
+def switched_null(tmp_path, monkeypatch, rows=ARTEFACT_ROWS, source=None):
+    """longsearch_null's noise star with artefact bins `rows`, which the null made itself or, with
+    `source`, read from that run; the threshold command line under triage-b1, whose switch is on."""
+    cameras = dict.fromkeys((1, 3, 5), 2)
+    argv = longsearch_null(tmp_path, monkeypatch, NOISE_GROUP, rows, cameras, **NOISE)
+    made = {**B1["artefacts"], "run_id": source or "null"}
+
+    def change(p):
+        p.update(run_id="null", artefacts=made)
+        if source:
+            read = tmp_path / "data" / "runs" / source / "artefacts.parquet"
+            p["inputs"]["artefacts"] = {"file": read.name, "sha256": sha256_file(read)}
+
+    if source:
+        (tmp_path / "data" / "runs" / source).mkdir(parents=True)
+        table = pd.DataFrame(rows, columns=longsearch.ARTEFACT_COLUMNS)
+        table.to_parquet(tmp_path / "data" / "runs" / source / "artefacts.parquet")
+        # The null's own copy is not what it read.
+        empty = pd.DataFrame(columns=longsearch.ARTEFACT_COLUMNS)
+        empty.to_parquet(tmp_path / "null" / "artefacts.parquet")
+    path = tmp_path / "null" / "provenance.json"
+    provenance = json.loads(path.read_text())
+    change(provenance)
+    path.write_text(json.dumps(provenance))
+    return [*argv, "--criteria-triage", str(TRIAGE_B1)]
+
+
+def no_threshold_run(tmp_path) -> bool:
+    runs = tmp_path / "data" / "runs"
+    return not runs.exists() or not list(runs.glob("*-threshold-*"))
+
+
+@pytest.mark.parametrize("source", [None, "20261120T000000Z-longsearch-abc-1"])
+def test_threshold_leaves_the_nulls_artefact_bins_out_of_leo_vetters_input(
+    tmp_path, monkeypatch, source
+):
+    argv = switched_null(tmp_path, monkeypatch, source=source)
+    calls = []
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    assert main(argv) == 0
+    lc = make_lc(tic=5, **NOISE)
+    scrambled, _, order = longsearch.search_input(lc, [], B1.values, 1)
+    # The bin on another camera than the star's covers cadences too, and they stay.
+    observed = in_bin(lc, 1, 1330.0, 0)
+    assert observed.any() and in_bin(lc, 3, 1385.0, 0).any()
+    (call,) = calls
+    np.testing.assert_array_equal(call["lc"].time, scrambled.time)
+    np.testing.assert_array_equal(call["exclude"], observed[order])
+    run = only_run(tmp_path, "threshold")
+    read = tmp_path / "data" / "runs" / source if source else tmp_path / "null"
+    inputs = json.loads((run / "provenance.json").read_text())["inputs"]
+    assert inputs["null_artefacts"]["sha256"] == sha256_file(read / "artefacts.parquet")
+
+
+def slice_a_null(tmp_path, monkeypatch) -> list[str]:
+    argv = null_provenance(tmp_path, monkeypatch)
+    save_star(tmp_path, monkeypatch, 5, sectors=(1,), seed=5)
+    null_tables(tmp_path, [5], {5: sha256_file(tmp_path / "data" / "lc" / "5.npz")})
+    return [*argv, "--criteria-triage", str(TRIAGE_B1)]
+
+
+def lose_the_nulls_bins(tmp_path, monkeypatch) -> list[str]:
+    argv = switched_null(tmp_path, monkeypatch)
+    (tmp_path / "null" / "artefacts.parquet").unlink()
+    return argv
+
+
+def change_the_bins_read(tmp_path, monkeypatch) -> list[str]:
+    argv = switched_null(tmp_path, monkeypatch, source="20261120T000000Z-longsearch-abc-1")
+    read = tmp_path / "data" / "runs" / "20261120T000000Z-longsearch-abc-1" / "artefacts.parquet"
+    pd.DataFrame(ARTEFACT_ROWS[:1], columns=longsearch.ARTEFACT_COLUMNS).to_parquet(read)
+    return argv
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        # A slice A null has no artefact bins: the switch would leave nothing out.
+        (slice_a_null, "triage-b1.toml sets .* exclude_artefacts, but null has no artefact bins"),
+        (lose_the_nulls_bins, "null has no artefacts.parquet"),
+        (
+            change_the_bins_read,
+            "20261120T000000Z-longsearch-abc-1/artefacts.parquet is not the artefact file null read",
+        ),
+    ],
+)
+def test_threshold_refuses_artefact_bins_it_cannot_trust_with_the_switch_on(
+    tmp_path, monkeypatch, make, message
+):
+    argv = make(tmp_path, monkeypatch)
+    monkeypatch.setattr(threshold_module, "leo_flux", lambda *a, **k: pytest.fail("judged"))
+    with pytest.raises(SystemExit, match=message):
+        main(argv)
+    assert no_threshold_run(tmp_path)
