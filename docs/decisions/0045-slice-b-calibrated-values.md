@@ -3,7 +3,8 @@
 - Date: 2026-12-10
 - Status: Accepted by the maintainer on 2026-12-14. Written by the M6 build (Task 5). The maintainer decided one
   part on 2026-12-09: HD 28109 d is a reported control, not a required one (below). The question left open below was
-  answered yes on 2026-12-14.
+  answered yes on 2026-12-14. After the production null, on 2026-12-14, the maintainer let the threshold row stand and
+  made NGTS-34 b and HD 22946 d reported controls (the last section before Evidence).
 
 ## Context
 
@@ -72,6 +73,9 @@ transits on data and TOI-2449 b one, so they aren't controls. TIC 410399327 isn'
   period can't follow it.
 - The transit counts in the file (`n_transits`, `n_transits_trusted`) count transits on the detrended, binned light
   curve the search reads, with at least `min_coverage` of the box on data, rather than on the raw light curve.
+
+- **NGTS-34 b and HD 22946 d became reported, not required** (the maintainer, 2026-12-14), after the production
+  null set a threshold above their statistics (the last section before Evidence).
 
 At the chosen values all seven required controls are found at their period, each as its star's strongest group
 ([T13 controls](../../results/benchmarks/calibration-b1/T13/controls.csv)).
@@ -243,6 +247,26 @@ LEO-Vetter ones under Triage above for the values as committed.
   are judged, and none passes the false-alarm tests. The threshold stays at the floor, 7.0.
 
 The production threshold is counted at ea73732 or later, since a triage refuses one counted before the mask existed.
+
+## After the null: the threshold row and two reported controls
+
+The production null (`20261214T144119Z-longsearch-e4ddcd6-74b9`, scramble seed 1) and threshold
+(`20261214T184005Z-threshold-832fb64-532b`) set the threshold at 16.99, not the floor. The full null has 29,344 stars
+after the host exclusion, against the calibration's 1,000, and three of the 200 highest null groups pass LEO-Vetter's
+false-alarm tests, at 16.99, 16.79 and 11.72.
+
+- **The threshold row stands.** TIC 271518064's 66.69 d group (rank 2) traces back to the star's own transits, as
+  [0019](0019-null-threshold.md) describes: 69% of its 117 in-transit cadences fall in the transits of a 49.41 d signal
+  at 16.41 that the unscrambled search finds. The star's only catalog row is an ExoMiner FFI TCE at 3.29 d. 0019 has
+  the maintainer review such a row, and the maintainer let it stand on 2026-12-14. Set aside, the threshold would be
+  16.79 (TIC 387426463's 53.29 d group, which doesn't trace back), which changes none of the counts below.
+- **Two controls became reported.** On T13's controls run NGTS-34 b's group is at 13.07 and HD 22946 d's at 14.01,
+  below 16.99. With them required, the production search would miss them and be invalid. Both were required only by
+  this decision's box-SNR rule for planets without a TOI SNR; the five required by TOI SNR are at 19.15 or above. The
+  maintainer made both reported controls on 2026-12-14. This came after the null was seen, and it marks a limit: at
+  this threshold slice B doesn't find planets as faint as these two.
+- **What the threshold costs**, on T13's injections: 216 of the 257 recovered at their period are at 16.99 or above,
+  and 121 of those pass novelty and LEO-Vetter, against 136 of the 257.
 
 ## Evidence
 
