@@ -18,6 +18,7 @@ from tess_hunt.leo import LeoOutcome
 from tess_hunt.pixels import asked_ephemeris
 from tess_hunt.provenance import sha256_file
 from tess_hunt.search import search_code_sha256
+from tess_hunt.threshold import LEO_ARTEFACTS
 
 ROOT = Path(__file__).resolve().parents[1]
 CRITERIA = load_criteria(ROOT / "criteria" / "search-v2.toml")
@@ -1005,5 +1006,50 @@ def test_triage_with_the_switch_on_refuses_a_search_with_no_artefact_bins(tmp_pa
     )
     message = "triage-b1.toml sets .* exclude_artefacts, but s1 has no artefact bins to leave out"
     with pytest.raises(SystemExit, match=message):
+        main([*argv, "--criteria-triage", str(TRIAGE_B1)])
+    assert no_triage_run(tmp_path) and not calls
+
+
+def checkout_before_the_mask(tmp: Path) -> tuple[Path, str]:
+    """A checkout with this repo's leo.py and uv.lock committed, then its leo_artefacts.py; the
+    commit before the mask."""
+    root = tmp / "checkout"
+    (root / "src" / "tess_hunt").mkdir(parents=True)
+
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.org"]
+        ran = subprocess.run(
+            ["git", *identity, *args], cwd=root, check=True, capture_output=True, text=True
+        )
+        return ran.stdout.strip()
+
+    git("init", "-q")
+    for name in ("uv.lock", "src/tess_hunt/leo.py"):
+        (root / name).write_bytes((ROOT / name).read_bytes())
+    git("add", ".")
+    git("commit", "-q", "-m", "before the mask")
+    before = git("rev-parse", "HEAD")
+    (root / LEO_ARTEFACTS).write_bytes((ROOT / LEO_ARTEFACTS).read_bytes())
+    git("add", ".")
+    git("commit", "-q", "-m", "the mask")
+    return root, before
+
+
+@pytest.mark.parametrize("switch", [False, True])
+def test_triage_checks_the_mask_code_of_a_threshold_from_before_it_only_with_the_switch_on(
+    tmp_path, monkeypatch, switch
+):
+    argv, calls = setup(tmp_path, monkeypatch)
+    root, before = checkout_before_the_mask(tmp_path)
+    monkeypatch.setattr(triage, "repo_root", lambda: root)
+    path = tmp_path / "data" / "runs" / THRESHOLD_RUN / "provenance.json"
+    edit_json(path, lambda p: p["git"].update(commit=before))
+    if not switch:
+        # Slice A's threshold from before the mask: triage-v1 masks nothing, so leo.py decides.
+        assert main(argv) == 0
+        return
+    entry = {"file": str(TRIAGE_B1), "sha256": load_criteria(TRIAGE_B1).sha256}
+    edit_json(path, lambda p: p.update(criteria=[p["criteria"][0], entry]))
+    with pytest.raises(SystemExit, match=f"{LEO_ARTEFACTS} at {before[:7]} cannot be read"):
         main([*argv, "--criteria-triage", str(TRIAGE_B1)])
     assert no_triage_run(tmp_path) and not calls

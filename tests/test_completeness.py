@@ -8,14 +8,15 @@ import numpy as np
 import pandas as pd
 import pytest
 from synthetic import FAR_ARCHIVE, FAR_TOI, make_lc, relaxed_b1, write_catalog_snapshot
+from test_triage import checkout_before_the_mask
 
-from tess_hunt import longsearch, triage
+from tess_hunt import completeness, longsearch, triage
 from tess_hunt.benchmark import DIPS_PERIOD_EDGES, ENGINES, PERIOD_EDGES, injection_job
 from tess_hunt.calibration import STAR_SEARCH_COLUMNS
 from tess_hunt.catalogs import BJD_OFFSET, KNOWN_COLUMNS, snapshot_inputs
 from tess_hunt.checks import failed, inconclusive, passed
 from tess_hunt.cli import main
-from tess_hunt.completeness import replay_job, summarise
+from tess_hunt.completeness import _replays, replay_job, summarise
 from tess_hunt.config import load_criteria
 from tess_hunt.detrend import detrend
 from tess_hunt.ephemeris import Ephemeris, in_transit
@@ -24,6 +25,7 @@ from tess_hunt.leo import LeoOutcome
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.provenance import sha256_file
 from tess_hunt.search import search_code_sha256, search_star, stellar_density
+from tess_hunt.threshold import LEO_ARTEFACTS
 
 ROOT = Path(__file__).resolve().parents[1]
 CRITERIA = load_criteria(ROOT / "criteria" / "search-v2.toml")
@@ -394,6 +396,38 @@ def test_triage_completeness_with_the_switch_on_refuses_an_inject_run_with_no_bi
     with pytest.raises(SystemExit, match=message):
         main([*argv, "--criteria-triage", str(criteria)])
     assert not completeness_runs(tmp_path) and not calls
+
+
+@pytest.mark.parametrize("switch", [False, True])
+def test_triage_completeness_checks_the_mask_code_of_a_run_from_before_it_only_with_the_switch_on(
+    tmp_path, monkeypatch, m2, switch
+):
+    argv, calls = setup(tmp_path, monkeypatch, m2)
+    root, before = checkout_before_the_mask(tmp_path)
+    monkeypatch.setattr(completeness, "repo_root", lambda: root)
+    path = tmp_path / "data/runs" / TRIAGE_RUN / "provenance.json"
+    edit_json(path, lambda p: p["git"].update(commit=before))
+    if not switch:
+        # Slice A's triage run from before the mask: triage-v1 masks nothing, so leo.py decides.
+        assert main(argv) == 0
+        return
+    criteria = switched_on(tmp_path)
+    judged_under(tmp_path, TRIAGE_RUN, criteria)
+    with pytest.raises(SystemExit, match=f"{LEO_ARTEFACTS} at {before[:7]} cannot be read"):
+        main([*argv, "--criteria-triage", str(criteria)])
+    assert not completeness_runs(tmp_path) and not calls
+
+
+def test_replays_with_the_switch_on_refuse_an_inject_run_with_no_bins(tmp_path):
+    # Every caller refuses such a run first; this keeps the switch from silently masking nothing
+    # where the mask is chosen.
+    crit_search = load_criteria(ROOT / "criteria" / "search-b1.toml")
+    crit_triage = load_criteria(switched_on(tmp_path))
+    message = r"set \[leo_metrics\] exclude_artefacts, but the inject run has no artefact bins"
+    with pytest.raises(SystemExit, match=message):
+        _replays(
+            pd.DataFrame(), pd.DataFrame(), tmp_path, crit_search, crit_triage, 7.0, 7.0, None, 1
+        )
 
 
 def rewrite_threshold(tmp: Path) -> None:

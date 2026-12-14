@@ -47,3 +47,20 @@ def artefact_mask(time: np.ndarray, sector: np.ndarray, bins: Mapping) -> np.nda
             index = np.floor((time[here] - _offset(grid, window)) / window).astype(np.int64)
             out[here[np.isin(index, list(flagged))]] = True
     return out
+
+
+def leo_exclude(
+    time: np.ndarray,
+    sector: np.ndarray,
+    known: np.ndarray,
+    bins: Mapping | None,
+    order: np.ndarray | None = None,
+) -> np.ndarray:
+    """LEO-Vetter's exclude mask: the known objects' transits `known`, and with `bins` the cadences in
+    a flagged artefact bin too. In a null, `time` and `sector` are the observed light curve's and
+    `order` the scramble's: the bins are in observed time, so each scrambled cadence is masked where
+    it was observed, as longsearch.real_time takes a dip back to its observed time."""
+    if bins is None:
+        return known
+    flagged = artefact_mask(time, sector, bins)
+    return known | (flagged if order is None else flagged[order])

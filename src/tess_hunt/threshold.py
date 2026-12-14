@@ -17,7 +17,7 @@ from tess_hunt.config import Criteria, lc_dir, load_criteria, runs_dir
 from tess_hunt.detrend import detrend
 from tess_hunt.ephemeris import Ephemeris, ephemeris_match, in_transit
 from tess_hunt.leo import leo_flux
-from tess_hunt.leo_artefacts import artefact_mask, bins_by_star, excludes_artefacts
+from tess_hunt.leo_artefacts import bins_by_star, excludes_artefacts, leo_exclude
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.pool import run_jobs
 from tess_hunt.provenance import repo_root, scrub, sha256_file, start_run
@@ -156,11 +156,10 @@ def _leo_job(job: dict) -> dict:
         if bins is None:
             lc, exclude = search_input(observed, job["known"], job["search"], job["seed"])
         else:
-            lc, exclude, order = longsearch.search_input(
+            lc, known, order = longsearch.search_input(
                 observed, job["known"], job["search"], job["seed"]
             )
-            # The bins are in observed time, so a scrambled cadence is masked where it was observed.
-            exclude = exclude | artefact_mask(observed.time, observed.sector, bins)[order]
+            exclude = leo_exclude(observed.time, observed.sector, known, bins, order)
         others = [Ephemeris(o["period"], o["t0"], o["duration"]) for o in job["others"]]
         eph = Ephemeris(row["period"], row["t0"], row["duration"], row["depth"])
         result, outcome, _ = leo_flux(
@@ -299,8 +298,8 @@ def check_leo_code(provenance: dict, root: Path, *wrappers: str) -> list[str]:
     """Why LEO-Vetter in the checkout at `root` may not judge as it did in the run behind `provenance`;
     empty when it judges the same. A threshold counts the null signals LEO-Vetter passed, so a stage that
     judges signals against it must run the same LEO-Vetter. `wrappers` are our code around the part of
-    LEO-Vetter in question: the flux tests' wrapper by default, with LEO_ARTEFACTS where a stage judges
-    against a threshold, `pixels.py` for the pixel check."""
+    LEO-Vetter in question: the flux tests' wrapper by default, leo_wrappers' where a stage judges
+    against a threshold or a triage run, `pixels.py` for the pixel check."""
     problems = []
     if sha256_file(root / "uv.lock") != provenance["uv_lock_sha256"]:
         problems.append("uv.lock differs from the one the run used")
@@ -315,6 +314,32 @@ def check_leo_code(provenance: dict, root: Path, *wrappers: str) -> list[str]:
         elif ran.stdout != (root / wrapper).read_bytes():
             problems.append(f"{wrapper} differs from the one at {commit[:7]}")
     return problems
+
+
+def leo_wrappers(provenance: dict, root: Path, crit_triage: Criteria) -> tuple[str, ...]:
+    """The wrappers check_leo_code compares for a stage judging under `crit_triage` against the run
+    behind `provenance`: leo.py, and the mask of LEO-Vetter's input when the criteria turn the mask
+    on or the run's commit has it. A run from before the mask never masked, and with the switch off
+    this checkout masks nothing either, so leo.py alone decides. Asking the commit as well keeps every
+    later run checked, whatever excludes_artefacts comes to read."""
+    commit = provenance["git"]["commit"]
+    had = subprocess.run(
+        ["git", "cat-file", "-e", f"{commit}:{LEO_ARTEFACTS}"], cwd=root, capture_output=True
+    )
+    if excludes_artefacts(crit_triage) or had.returncode == 0:
+        return LEO_WRAPPER, LEO_ARTEFACTS
+    return (LEO_WRAPPER,)
+
+
+def artefacts_read(run: Path, provenance: dict) -> Path:
+    """The artefact file a longsearch or inject run read from another run, refused unless it is
+    still the file the run read."""
+    source = provenance["artefacts"]["run_id"]
+    path = runs_dir() / source / "artefacts.parquet"
+    read = provenance["inputs"].get("artefacts", {}).get("sha256")
+    if not path.is_file() or sha256_file(path) != read:
+        raise SystemExit(f"{source}/artefacts.parquet is not the artefact file {run.name} read")
+    return path
 
 
 def artefact_file(run: Path, provenance: dict, criteria: Path) -> Path:
@@ -334,13 +359,7 @@ def artefact_file(run: Path, provenance: dict, criteria: Path) -> Path:
         if not path.is_file():
             raise SystemExit(f"{run.name} has no artefacts.parquet, the bins it dropped dips in")
         return path
-    path = runs_dir() / made["run_id"] / "artefacts.parquet"
-    read = provenance["inputs"].get("artefacts", {}).get("sha256")
-    if not path.is_file() or sha256_file(path) != read:
-        raise SystemExit(
-            f"{made['run_id']}/artefacts.parquet is not the artefact file {run.name} read"
-        )
-    return path
+    return artefacts_read(run, provenance)
 
 
 def _searched(stars: pd.DataFrame) -> dict[int, str]:

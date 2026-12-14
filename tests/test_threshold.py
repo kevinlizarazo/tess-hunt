@@ -31,6 +31,7 @@ from tess_hunt.threshold import (
     check_search,
     compute_threshold,
     exclude_known,
+    leo_wrappers,
     own_transits,
 )
 
@@ -278,6 +279,27 @@ def test_check_leo_code_checks_the_mask_of_leo_vetters_input_beside_the_wrapper(
     ]
     # Called with no wrapper, it checks leo.py alone, as before.
     assert check_leo_code(after, root) == []
+
+
+def test_the_mask_code_is_checked_with_the_switch_on_or_against_a_run_that_had_it(leo_repo):
+    root, before = leo_repo
+    (root / LEO_ARTEFACTS).write_text("GRIDS = (0, 1)\n")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "mask")
+    after = {**before, "git": {"commit": git(root, "rev-parse", "HEAD"), "dirty_paths": []}}
+    on = load_criteria(TRIAGE_B1)
+    both = (LEO_WRAPPER, LEO_ARTEFACTS)
+    # A run from before the mask never masked, and with the switch off this checkout masks nothing:
+    # leo.py alone decides, so slice A keeps accepting the runs it accepted.
+    assert leo_wrappers(before, root, TRIAGE) == (LEO_WRAPPER,)
+    assert check_leo_code(before, root, *leo_wrappers(before, root, TRIAGE)) == []
+    # With the switch on, the run must have masked with the same code, so one from before is refused.
+    assert leo_wrappers(before, root, on) == both
+    assert check_leo_code(before, root, *leo_wrappers(before, root, on)) == [
+        f"{LEO_ARTEFACTS} at {before['git']['commit'][:7]} cannot be read from this checkout"
+    ]
+    # A run made since the mask is checked whatever the switch.
+    assert leo_wrappers(after, root, TRIAGE) == leo_wrappers(after, root, on) == both
 
 
 def stars_table(lc_sha256: dict, status=None) -> pd.DataFrame:

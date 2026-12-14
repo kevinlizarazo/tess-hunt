@@ -31,12 +31,12 @@ from tess_hunt.provenance import repo_root, scrub, sha256_file, start_run
 from tess_hunt.recovery import classify
 from tess_hunt.search import read_threshold, search_star, star_params, stellar_density
 from tess_hunt.threshold import (
-    LEO_ARTEFACTS,
-    LEO_WRAPPER,
+    artefacts_read,
     check_leo_code,
     check_light_curves,
     check_mask_snapshot,
     check_reproducible,
+    leo_wrappers,
     load_v2_catalog,
 )
 from tess_hunt.triage import (
@@ -250,16 +250,10 @@ def _as_search_run(inject: dict, code: str) -> dict:
 def _artefact_bins(inject_dir: Path, inject: dict, crit_search: Criteria) -> pd.DataFrame | None:
     """The artefact bins a dips inject run dropped dips in, refused unless they are the file it
     read; None for a slice A run."""
-    made = inject.get("artefacts")
-    if not made:
+    if not inject.get("artefacts"):
         return None
-    source = runs_dir() / made["run_id"]
-    path = source / "artefacts.parquet"
-    if not path.is_file() or sha256_file(path) != inject["inputs"]["artefacts"]["sha256"]:
-        raise SystemExit(
-            f"{made['run_id']}/artefacts.parquet is not the artefact file {inject_dir.name} read"
-        )
-    return longsearch.read_artefacts(source, crit_search["artefacts"])
+    path = artefacts_read(inject_dir, inject)
+    return longsearch.read_artefacts(path.parent, crit_search["artefacts"])
 
 
 def _recovered(inject_dir: Path, workers: int) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -288,6 +282,13 @@ def _replays(
 ) -> list[dict]:
     """replay_job on each recovered injection. `continue_sde` and `level` are the inject run's: its
     search's and the one it recovered at."""
+    leave_out = excludes_artefacts(crit_triage)
+    # The callers refuse such a run first; here the switch cannot silently leave nothing out.
+    if leave_out and artefacts is None:
+        raise SystemExit(
+            "the triage criteria set [leo_metrics] exclude_artefacts, but the inject run has no "
+            "artefact bins to leave out"
+        )
     masks = load_known(mask_catalogs)
     detrend_cfg = crit_search["detrend"]
     mask_sources = tuple(detrend_cfg["mask_sources"])
@@ -312,7 +313,6 @@ def _replays(
             }
             for r in rows
         ]
-    leave_out = excludes_artefacts(crit_triage)
     jobs = [
         {
             "row": row,
@@ -451,7 +451,8 @@ def _refuse(args, inject: dict, triaged: dict, crit_triage: Criteria) -> tuple[C
     check_triage_criteria(
         triaged["criteria"][1], crit_triage, ("leo", "leo_metrics", "novelty"), judged
     )
-    problems = check_leo_code(triaged, repo_root(), LEO_WRAPPER, LEO_ARTEFACTS)
+    root = repo_root()
+    problems = check_leo_code(triaged, root, *leo_wrappers(triaged, root, crit_triage))
     if problems:
         raise SystemExit(f"LEO-Vetter would not judge as in {judged}: " + "; ".join(problems))
     return crit_search, float(threshold["threshold"])

@@ -19,7 +19,7 @@ from tess_hunt.config import Criteria, data_dir, lc_dir, load_criteria, runs_dir
 from tess_hunt.detrend import known_mask
 from tess_hunt.ephemeris import Ephemeris, transit_times_in_data
 from tess_hunt.leo import LeoOutcome, leo_flux
-from tess_hunt.leo_artefacts import artefact_mask, bins_by_star, excludes_artefacts
+from tess_hunt.leo_artefacts import bins_by_star, excludes_artefacts, leo_exclude
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.novelty import check_novelty
 from tess_hunt.pixels import pixel_check
@@ -27,8 +27,6 @@ from tess_hunt.pool import run_jobs
 from tess_hunt.provenance import publish_run, repo_root, scrub, sha256_file, start_run
 from tess_hunt.search import read_threshold
 from tess_hunt.threshold import (
-    LEO_ARTEFACTS,
-    LEO_WRAPPER,
     all_thresholds,
     artefact_file,
     check_leo_code,
@@ -38,6 +36,7 @@ from tess_hunt.threshold import (
     check_reproducible,
     check_search,
     cmd_threshold,
+    leo_wrappers,
     load_v2_catalog,
 )
 
@@ -118,9 +117,8 @@ def judge_flux(
     """LEO-Vetter's flux tests on one signal as triage runs them: the known objects' transits excluded,
     and with `artefacts` (the star's flagged bins, cameras and window) the cadences in the search's
     artefact bins too, the star's other signals dropped, and anything raised counted as inconclusive."""
-    exclude = known_mask(lc.time, known, crit_detrend["known_mask_width"])
-    if artefacts is not None:
-        exclude |= artefact_mask(lc.time, lc.sector, artefacts)
+    known_exclude = known_mask(lc.time, known, crit_detrend["known_mask_width"])
+    exclude = leo_exclude(lc.time, lc.sector, known_exclude, artefacts)
     try:
         return leo_flux(lc, star, eph, others, exclude, crit_detrend, crit_triage)
     except Exception as exc:
@@ -232,7 +230,10 @@ def _refuse(args, search_prov: dict, threshold: dict, crit_triage: Criteria) -> 
     check_triage_criteria(
         threshold_prov["criteria"][1], crit_triage, ("leo", "leo_metrics"), args.threshold.name
     )
-    problems = check_leo_code(threshold_prov, repo_root(), LEO_WRAPPER, LEO_ARTEFACTS)
+    root = repo_root()
+    problems = check_leo_code(
+        threshold_prov, root, *leo_wrappers(threshold_prov, root, crit_triage)
+    )
     if problems:
         raise SystemExit(
             f"LEO-Vetter would not judge as in {args.threshold.name}: " + "; ".join(problems)
