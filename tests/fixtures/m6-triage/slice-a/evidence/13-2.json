@@ -1,0 +1,44 @@
+{
+  "leo_flux": {
+    "check": "leo_flux",
+    "evidence": {
+      "disposition": "PC"
+    },
+    "outcome": "pass",
+    "reason": "planet candidate"
+  },
+  "novelty": {
+    "check": "novelty",
+    "evidence": {
+      "catalog_rows": 6,
+      "nearby_rows": 0,
+      "neighbour_arcmin": 2.5,
+      "tce_matches": [],
+      "tce_period_matches": []
+    },
+    "outcome": "pass",
+    "reason": "no known object matches"
+  },
+  "pixels": {
+    "check": "pixels",
+    "evidence": {
+      "offset_qual_arcsec": 3.0
+    },
+    "outcome": "pass",
+    "reason": "ok"
+  },
+  "signal": {
+    "control": false,
+    "depth": 0.001,
+    "depth_snr": 10.0,
+    "duration": 0.1,
+    "engine": "bls",
+    "n_transits": 5,
+    "period": 7.3,
+    "rank": 2,
+    "sde": 20.0,
+    "t0": 1329.0,
+    "tic": 13
+  },
+  "timing_suspect_transits": 4
+}

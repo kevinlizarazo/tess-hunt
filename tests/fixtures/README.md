@@ -17,3 +17,8 @@ tests compare to them, so a change to either output fails.
 with the `bls30` and `bls10` engines (`test_benchmark.py`'s `test_bls_engines_unchanged`), written by the code at
 4088f38, before M6 taught the benchmark slice B's `dips` engine. The run time and the light curve's sha256 are left
 out: neither is reproducible.
+
+`m6-triage/slice-a/` holds a slice A triage run's CSVs, summary, evidence, file names, provenance keys and summary
+counts on `test_triage.py`'s fixture with sector 98 timing-suspect (`test_slice_a_triage_outputs_unchanged`), written
+by the code at fa9a63f, before triage learned slice B's two-transit list, trusted dips and names. The run id in the
+summary reads `RUN_ID`.
