@@ -843,8 +843,10 @@ WINDOW = B1["artefacts"]["artefact_window_days"]
 # Every star's cameras: tess-point places them on camera 2 in sectors 1 and 2.
 CAMERAS = {1: 2, 2: 2, 98: 1}
 B1_SEARCH = {"file": "criteria/search-b1.toml", "sha256": B1.sha256}
-# Where tess-point places every star after its data; benchmarks/tess_sectors.csv dates 112, not 120.
-UPCOMING = [112, 120]
+# Where tess-point places every star from vet-v3's first_sector on: benchmarks/tess_sectors.csv dates
+# 112 and will never date 999.
+UPCOMING = [112, 999]
+PREDICT = load_criteria(ROOT / "criteria" / "vet-v3.toml")["predict"]
 
 
 def bin_start(t: float, grid: int) -> float:
@@ -1169,11 +1171,18 @@ def test_two_transit_list_carries_aliases_and_novelty(tmp_path, monkeypatch):
     third = 160.0 / 3
     pairs = [
         # TOI-5.01 on star 12 (4.0 d from 1327.0) has a transit at both dips; star 13 has no
-        # known object.
+        # known object; star 14 has one with no period.
         pair(12, 1367.0, 1379.0, 20.0, [12.0, 6.0, 4.0]),
         pair(13, 4140.0, 4300.0, 30.0, [160.0, 80.0, third]),
+        pair(14, 4140.0, 4300.0, 25.0),
     ]
     argv, _ = slice_b(tmp_path, monkeypatch, pairs=pairs)
+    snap = tmp_path / "snap" / "known.parquet"
+    no_period = {"source": "TOI", "kind": "candidate", "name": "TOI-9.01", "tic": 14}
+    no_period |= {"ra": 11.0, "dec": -70.0, "period": np.nan, "t0": np.nan}
+    no_period |= {"duration": np.nan, "depth_ppm": np.nan}
+    known = pd.read_parquet(snap)
+    pd.concat([known, pd.DataFrame([no_period])[KNOWN_COLUMNS]], ignore_index=True).to_parquet(snap)
     asked = []
     monkeypatch.setattr(
         triage,
@@ -1194,23 +1203,28 @@ def test_two_transit_list_carries_aliases_and_novelty(tmp_path, monkeypatch):
         "next_sectors",
         "windows",
     ]
-    on_12, on_13 = table.to_dict("records")
+    on_12, on_13, on_14 = table.to_dict("records")
     assert (on_12["tic"], on_12["t1"], on_12["t2"]) == (12, 1367.0, 1379.0)
     assert (on_12["depth1"], on_12["depth2"], on_12["duration"]) == (1e-3, 1.2e-3, 0.25)
     assert on_12["aliases"] == "12.0;6.0;4.0" and on_13["aliases"] == f"160.0;80.0;{third}"
     # 12 d is three times TOI-5.01's period, one of triage-b1's harmonics; 6 d is 1.5 times it.
     assert on_12["novelty"] == "fail:TOI-5.01;pass;fail:TOI-5.01"
     assert on_13["novelty"] == "pass;pass;pass"
-    # Each star's light curve ends in sector 98.
-    assert sorted(asked) == [(12, 99), (13, 99)] and on_13["next_sectors"] == "112 120"
-    dated = load_sectors("benchmarks/tess_sectors.csv").set_index("sector")
+    assert on_14["novelty"] == "inconclusive:no_period_object;inconclusive:no_period_object"
+    first = PREDICT["first_sector"]
+    assert sorted(asked) == [(12, first), (13, first), (14, first)]
+    assert on_13["next_sectors"] == "112 999"
+    dated = load_sectors(PREDICT["sectors_file"]).set_index("sector")
     start, end = btjd(dated.at[112, "start_utc"]), btjd(dated.at[112, "end_utc"])
-    # Sector 112 holds a transit only at 160/3 d, and sector 120 has no dates, so no window.
+    # Sector 112 holds a transit only at 160/3 d, and sector 999 has no dates, so no window.
     mid = 4300.0 + 2 * third
     assert start <= mid < end
-    assert on_13["windows"] == f"-;-;S112:{mid:.3f}"
+    assert on_13["windows"] == f"-;-;S112:{mid:.3f}" and on_14["windows"] == "-;-"
     windows = on_12["windows"].split(";")
     assert len(windows) == 3 and all(w.startswith("S112:") for w in windows)
+    inputs = json.loads((latest_triage(tmp_path) / "provenance.json").read_text())["inputs"]
+    assert inputs["vet_criteria"]["sha256"] == sha256_file(ROOT / "criteria" / "vet-v3.toml")
+    assert inputs["tess_sectors"]["sha256"] == sha256_file(ROOT / PREDICT["sectors_file"])
 
 
 def test_two_transit_rows_below_the_threshold_are_left_out(tmp_path, monkeypatch):
@@ -1249,6 +1263,8 @@ def test_two_transit_stars_with_many_dips_get_one_row(tmp_path, monkeypatch):
     assert list(table["tic"]) == [13] * 4
     assert json.loads((run / "provenance.json").read_text())["summary"]["two_transit"] == {
         "max_dips": 5,
+        "first_sector": PREDICT["first_sector"],
+        "sectors_file": PREDICT["sectors_file"],
         "pairs": 9,
         "stars": 2,
         "listed_pairs": 4,
@@ -1257,6 +1273,7 @@ def test_two_transit_stars_with_many_dips_get_one_row(tmp_path, monkeypatch):
     }
     summary = (run / "summary.md").read_text()
     assert "too many dips to read as two transits" in summary
+    assert f"the sectors from {PREDICT['first_sector']} on that tess-point places" in summary
     assert (
         "No row of either list is vetted, a candidate or preregistered, and none has a call."
         in (summary)

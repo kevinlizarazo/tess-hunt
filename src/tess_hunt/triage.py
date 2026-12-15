@@ -78,8 +78,9 @@ TWO_TRANSIT_COLUMNS = [
 MANY_DIPS_COLUMNS = ["tic", "n_dips", "n_pairs", "top_statistic"]
 # The maintainer's judgment on the production run's pairs (2026-12-15), not a calibrated value.
 MAX_PAIR_DIPS = 5
-# The sector dates vet-v3's [predict] reads.
-SECTORS_FILE = "benchmarks/tess_sectors.csv"
+# Its [predict] places the two-transit list's sectors as vetting places a signal's: the first
+# upcoming sector and the file of sector dates.
+PREDICT_CRITERIA = "criteria/vet-v3.toml"
 
 
 class _Metrics:
@@ -188,9 +189,9 @@ def _leo_star_job(job: dict) -> list[dict]:
                 "sectors": sorted(int(s) for s in lc.sources),
             }
         )
-        if "dip_sectors" in row:
-            # A longsearch signal's own dips: vet-v3 leaves timing-suspect sectors out, so only
-            # the dips outside them reach its checks.
+        if job.get("slice_b"):
+            # vet-v3 leaves timing-suspect sectors out, so only the dips outside them reach its
+            # checks.
             out[-1]["n_transits_trusted"] = sum(
                 int(s) not in suspect_sectors for s in row["dip_sectors"]
             )
@@ -261,15 +262,20 @@ def _alias_windows(
 
 
 def two_transit_list(
-    listed: pd.DataFrame, stars: pd.DataFrame, known: pd.DataFrame, novelty_cfg: dict, match: dict
+    listed: pd.DataFrame,
+    stars: pd.DataFrame,
+    known: pd.DataFrame,
+    novelty_cfg: dict,
+    match: dict,
+    predict: dict,
 ) -> pd.DataFrame:
     """A row for each listed pair. `aliases`, `novelty` and `windows` hold one entry per alias,
     `;`-joined in the search's order: novelty as "pass", "fail:<the object matched>" or
     "inconclusive:<novelty's category>", at the alias from the first dip; the windows as each
     predicted transit's "S<sector>:<mid-time, BTJD>", space-joined, or "-" for none.
-    `next_sectors` holds the sectors tess-point places the star in after its last sector with data;
-    only those SECTORS_FILE dates get windows."""
-    table = load_sectors(SECTORS_FILE).dropna(subset=["start_utc", "end_utc"])
+    `next_sectors` holds the sectors from `predict`'s first_sector on that tess-point places the
+    star in, as vetting places a signal's; only those `predict`'s sectors_file dates get windows."""
+    table = load_sectors(predict["sectors_file"]).dropna(subset=["start_utc", "end_utc"])
     dated = {int(r.sector): (btjd(r.start_utc), btjd(r.end_utc)) for r in table.itertuples()}
     upcoming: dict[int, list[int]] = {}
     rows = []
@@ -277,9 +283,8 @@ def two_transit_list(
         tic = int(p["tic"])
         star = _star(stars, tic)
         if tic not in upcoming:
-            last = int(LightCurve.load(lc_dir() / f"{tic}.npz").sector.max())
             ra, dec = _number(star.get("ra")), _number(star.get("dec"))
-            upcoming[tic] = upcoming_sectors(tic, ra, dec, last + 1)
+            upcoming[tic] = upcoming_sectors(tic, ra, dec, predict["first_sector"])
         aliases = np.asarray(p["aliases"], dtype=float).tolist()
         t1, t2, duration = float(p["t1"]), float(p["t2"]), float(p["duration"])
         novelty = [
@@ -303,9 +308,11 @@ def two_transit_list(
     return pd.DataFrame(rows, columns=TWO_TRANSIT_COLUMNS)
 
 
-def _pair_counts(listed: pd.DataFrame, many: pd.DataFrame) -> dict:
+def _pair_counts(listed: pd.DataFrame, many: pd.DataFrame, predict: dict) -> dict:
     return {
         "max_dips": MAX_PAIR_DIPS,
+        "first_sector": predict["first_sector"],
+        "sectors_file": predict["sectors_file"],
         "pairs": len(listed) + int(many["n_pairs"].sum()),
         "stars": int(listed["tic"].nunique()) + len(many),
         "listed_pairs": len(listed),
@@ -457,8 +464,9 @@ def _pair_lines(pairs: dict, value: float) -> list[str]:
         f"control hosts left out: {pairs['pairs']} on {pairs['stars']} stars.",
         f"`two_transit.csv` lists the {pairs['listed_pairs']} pairs on the {pairs['listed_stars']} "
         f"stars whose pairs there use at most {most} distinct dips, with novelty at each period alias, "
-        "the sectors tess-point places the star in after its last sector with data, and each alias's "
-        "predicted transit times (BTJD) in those of them that `benchmarks/tess_sectors.csv` dates.",
+        f"the sectors from {pairs['first_sector']} on that tess-point places the star in, as vetting "
+        "places a signal's (vet-v3's `first_sector`), and each alias's predicted transit times (BTJD) "
+        f"in those of them that `{pairs['sectors_file']}` dates.",
         f"`two_transit_many_dips.csv` has one row for each of the other {pairs['many_dips_stars']} "
         "stars, without its pairs: these stars have too many dips to read as two transits.",
         f"The limit of {most} dips is the maintainer's judgment on the production run's pairs "
@@ -539,15 +547,14 @@ def cmd_run(args) -> int:
     known = load_v2_catalog(args.catalogs)
     value = float(threshold["threshold"])
     sample, signals = _sample_signals(args.search, value)
-    listed = many = None
+    listed = many = predict = None
     if slice_b:
         # The threshold only limits the list's size; nothing calibrates pairs (design 4.7).
         listed, many = split_pairs(pd.read_parquet(args.search / "pairs.parquet"), value)
-    # LEO-Vetter and the transit counts must see the light curves the search found the signals in,
-    # and the two-transit list must start after the last sector the search read.
+        predict = load_criteria(repo_root() / PREDICT_CRITERIA)["predict"]
+    # LEO-Vetter and the transit counts must see the light curves the search found the signals in.
     tics = sorted({int(t) for t in signals["tic"]})
-    read = tics if listed is None else sorted({*tics, *(int(t) for t in listed["tic"])})
-    check_light_curves(pd.read_parquet(args.search / "stars.parquet"), read, args.workers, "search")
+    check_light_curves(pd.read_parquet(args.search / "stars.parquet"), tics, args.workers, "search")
     artefacts = None
     if excludes_artefacts(crit_triage):
         artefacts = artefact_file(args.search, search_prov, args.criteria_triage)
@@ -570,7 +577,8 @@ def cmd_run(args) -> int:
     if slice_b:
         run.record("search_stage", "longsearch")
         run.record_input("search_pairs", args.search / "pairs.parquet")
-        run.record_input("tess_sectors", repo_root() / SECTORS_FILE)
+        run.record_input("vet_criteria", repo_root() / PREDICT_CRITERIA)
+        run.record_input("tess_sectors", repo_root() / predict["sectors_file"])
     stars = pd.read_parquet(args.targets).set_index("tic")
     novelty_cfg, match = crit_triage["novelty"], crit_search["match"]
     evidence: dict[tuple[int, int], dict] = {}
@@ -588,7 +596,7 @@ def cmd_run(args) -> int:
             }
         )
     if slice_b:
-        pair_rows = two_transit_list(listed, stars, known, novelty_cfg, match)
+        pair_rows = two_transit_list(listed, stars, known, novelty_cfg, match, predict)
         pair_rows.to_csv(run.path / "two_transit.csv", index=False)
         many.to_csv(run.path / "two_transit_many_dips.csv", index=False)
     masks = load_known(args.mask_catalogs)
@@ -608,6 +616,7 @@ def cmd_run(args) -> int:
             "detrend": detrend_cfg,
             "triage": crit_triage.values,
             "leo_artefacts": bins.get(int(tic)),
+            "slice_b": slice_b,
         }
         for tic, group in signals.groupby("tic")
     ]
@@ -697,7 +706,7 @@ def cmd_run(args) -> int:
     )
     counts = _counts(table, Counter(u.split(":")[0] for r in leo.values() for u in r["unknown"]))
     if slice_b:
-        counts["two_transit"] = _pair_counts(listed, many)
+        counts["two_transit"] = _pair_counts(listed, many, predict)
     summary = _summary(table, counts, run.provenance, len(sample), incomplete)
     (run.path / "summary.md").write_text(summary)
     run.finish(
