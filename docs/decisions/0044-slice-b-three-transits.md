@@ -168,6 +168,13 @@ artefacts, groups tried, groups vetoed, groups dropped as multiples, the stronge
   statistic but not to that count.
 - Pairs are listed whenever an alias survives the data veto and the duration bound, including the transits of a star's
   short-period signal; the two-transit list's cut at slice B's threshold (design section 4.7) bounds what is published.
+  Added on 2026-12-16, without changing this decision: the threshold alone left 46,922 pairs on 259 stars, and the
+  maintainer limited `two_transit.csv` to stars whose listed pairs use at most 5 distinct dips (2026-12-15), giving
+  each other star one row in `two_transit_many_dips.csv`
+  ([the triage run's summary](../../results/triage/20261215T165710Z-triage-96f28cd-8148/summary.md)). The limit was
+  chosen on the unscrambled sample's pairs, an exception to the rule that slice B's values are chosen only on
+  injections, controls and scrambled light curves; it sets only the published list's size, and no detection, vetting
+  or call depends on it.
 - Dips beyond `max_dips` don't group, but their epochs still count in the vetoes and the statistic.
 - Where P/k's epochs were never observed, a planet at P is emitted at the shortest such P/k at or above
   `period_min_days`, with P among its aliases; the period is ambiguous there, and the aliases say so.
