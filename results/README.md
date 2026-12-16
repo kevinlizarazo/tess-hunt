@@ -216,8 +216,10 @@ CDS's VizieR, XMatch and TAPVizieR did not answer on 2026-12-15.
 
 In a slice B run's three signal tables the columns above read differently, and five are added:
 - `name`: the signal's name, `<tic>-b<rank>`, so a slice B name never collides with slice A's `<tic>-<rank>`.
-- `engine` is `dips-v1`. `sde` is the group's statistic, its combined depth over its red-noise error, which the
-  threshold cuts as it cuts slice A's SDE. `n_transits` is the number of dips that make the group.
+- `engine` is `dips-v1`. `sde` is the group's statistic, its combined depth over its red-noise error at every epoch
+  of the refined ephemeris with data, which the threshold cuts as it cuts slice A's SDE. `depth_snr` is the group's
+  dips' combined depth over its error, so the two often differ. `n_transits` is the number of dips that make the
+  group.
 - `dip_t` (BTJD) and `dip_sectors`: the group's dips' mid-times and sectors, `;`-joined.
 - `aliases`: the longer periods (days) the same dips fit and the data don't rule out, `;`-joined, empty when there are
   none.
@@ -472,13 +474,13 @@ confirmed planet.
 - Each directory `<run id>/` is one production run of `tess-hunt preprint run`, copied unchanged by `tess-hunt
   preprint publish`: `preprint.md`, `preprint.pdf` rendered from it, four figures (the record's `transits.png`,
   `odd_even.png` and `phase.png`, and `folds.png` drawn again with the density-prior fit's model curve, 0043 amended
-  2026-11-15), `manifest.json` and `provenance.json`. The committed copy
-  is the deposited copy. The dataset is not committed, since it holds a light curve: it is deposited from the run
-  directory, and `manifest.json` lists each of its files with its sha256 and licence. It holds the signal's published
-  records, from the M3 record to the one the paper is rendered from, under `vetting/<name>/`; the light curve that
-  record's vetting run read, `lc/<tic>.npz`; and `posterior-prior.npz`, the reproduced fit's samples with each
-  sample's depth, total duration, draw of the stellar radius and planet radius. The Zenodo deposit form's text is not
-  a package file: `tess-hunt preprint zenodo --run RUN_ID` prints it from the run's files.
+  2026-11-15), `manifest.json` and `provenance.json`. The committed copy is the deposited copy. The dataset is not
+  committed, since it holds a light curve: it is deposited from the run directory, and `manifest.json` lists each of
+  its files with its sha256 and licence. It holds the signal's published records, from the M3 record to the one the
+  paper is rendered from, under `vetting/<name>/`; the light curve that record's vetting run read, `lc/<tic>.npz`; and
+  `posterior-prior.npz`, the reproduced fit's samples with each sample's depth, total duration, draw of the stellar
+  radius and planet radius. The Zenodo deposit form's text is not a package file: `tess-hunt preprint zenodo --run
+  RUN_ID` prints it from the run's files.
 
 The paper and its figures are CC BY 4.0, except any Gaia value in the text it quotes from a review or a call or in a
 note beside it, which stays under ESA's terms (above), and the ExoFOP listings it names, which stay under ExoFOP's

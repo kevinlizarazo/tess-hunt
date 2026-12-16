@@ -108,6 +108,15 @@ The scripts behind the loose evidence files under `results/`. Each runs from the
 - `short_period_variables.py`: the stars whose signals sit at simple ratios of one period under 5 days and that
   LEO-Vetter rejected as non-unique or sinusoidal, and the injection recovery on them against the rest,
   `results/benchmarks/short-period-variables-2026-10-17.txt`.
+- `longsearch_calibration.py`: one calibration trial's tables for slice B's search values (M6's Task 5, decision
+  0045): injection recovery by period and radius, the controls' recovery, the scrambled run's false groups, the dips
+  the artefact rule dropped, seconds per star and red-noise factors, in `results/benchmarks/calibration-b1/`. It
+  refuses an unscrambled run that grouped dips, other than the controls run, and a set that holds TIC 410399327. Not
+  a production tool.
+- `leo_look.py`: why LEO-Vetter's flux tests fail planets injected into slice A, and what a narrower held-out width
+  does to them, from a triage completeness run's injections replayed and judged again (M6's Task 8, decision 0046),
+  `results/benchmarks/leo-look-2026-12-16.md`. It stops unless every replay matches the run, and runs nothing on the
+  sample's own signals.
 
 `sector-structure-2026-10-13.txt` and `pixel-timing-2026-10-14.txt` were written before the scripts printed their
 one-line header (sample, seed and gap threshold; the in-transit rule); apart from that header, the committed scripts

@@ -56,8 +56,8 @@ Consequences for this design:
   reviewed and online, and allows generative AI with a disclosure, but takes a repository only once it has "been
   public for more than six months prior to submission" (JOSS's pages, read 2026-10-30, section 9). tess-hunt went
   public on 2026-10-28, so a JOSS submission comes no earlier than 2027-04-29 (2026-11-02). A JOSS paper on the
-  pipeline is the way to the peer-reviewed methods a Research Note and a CTOI need, and JOSS asks submissions to show
-  irreplaceable human contributions (2026-11-12).
+  pipeline is the way to the peer-reviewed methods a Research Note and a CTOI need, and JOSS's submissions "should
+  demonstrate the irreplaceable human contributions" (JOSS's pages, read 2026-10-30).
 - The TESS DDT office, which approved 2-min data for TIC 241522065 on 2026-11-15 (section 4.1, publish), asks that a
   paper using them acknowledge the TESS mission and its DDT program, and the AI used in the proposal and the data
   analysis with its version and vendor ([approval.toml](../results/ddt/241522065-1/approval.toml)). Every paper's Use
@@ -326,13 +326,12 @@ from a run directory and writes its own.
   `two_transit.csv` lists every pair on a star whose listed pairs use at most 5 distinct dips: the two dips' times and
   depths, the aliases, novelty at each alias, the sectors from vet-v3's `first_sector` on that tess-point places the
   star in, and each alias's predicted transit times in the sectors `benchmarks/tess_sectors.csv` dates.
-  `two_transit_many_dips.csv` gives each
-  other star one row, since its dips are too many to read as two transits. No row of either is vetted, a candidate or
-  preregistered, and none has a call. The limit of 5 is an exception to the rule that slice B's numbers are chosen
-  only on injections, the positive controls and scrambled light curves (section 5.4): the maintainer set it on
-  2026-12-15 on the production run's pairs, which the threshold alone left at 46,922 on 259 stars
-  ([summary.md](../results/triage/20261215T165710Z-triage-96f28cd-8148/summary.md)). It sets only the published
-  list's size; no detection, vetting or call depends on it.
+  `two_transit_many_dips.csv` gives each other star one row, since its dips are too many to read as two transits. No
+  row of either is vetted, a candidate or preregistered, and none has a call. The limit of 5 is an exception to the
+  rule that slice B's numbers are chosen only on injections, the positive controls and scrambled light curves
+  (section 5.4): the maintainer set it on 2026-12-15 on the production run's pairs, which the threshold alone left at
+  46,922 on 259 stars ([summary.md](../results/triage/20261215T165710Z-triage-96f28cd-8148/summary.md)). It sets only
+  the published list's size; no detection, vetting or call depends on it.
 
 **vet** (per shortlisted signal, and per second-list row the maintainer promotes)
 - **Masks:** vet-v3 masks only the kinds of known object the search masked (TOI, CTOI and archive planets). Every
@@ -942,8 +941,9 @@ at.
 
 **M6: Slice B, the long-period search.** The M6 design, which the maintainer approved on 2026-11-12 and amended on
 2026-11-15 after the DDT office's answer, found that the part of slice B the project can judge is narrower than duo-
-and tri-transits: signals of three or more transits past 40 d can be searched under the null rule and passed under
-vet-v3's bar as it stands, and pairs can't (section 3). M6 built:
+and tri-transits: signals of three or more transits past 40 d can be searched under the null rule, and those with
+transits in three or more seasons can pass vet-v3's bar as it stands (section 8, TESS's few next looks); pairs can't
+(section 3). M6 built:
 - the spring-path minors from M5's ledger and milestone review, and the density-prior fit's model curve on the
   preprint's fold (2026-11-15, [0043](decisions/0043-the-preprint-for-a-pass.md));
 - the DDT approval's record, [approval.toml](../results/ddt/241522065-1/approval.toml), and what it asks of a paper:
@@ -1003,9 +1003,9 @@ Done when:
 
 **M7: Vetting slice B's shortlist.** Designed once the shortlist exists, as M3 was designed after M2's: vetting
 342784073-b1, and any slice A signal triage-v2 adds ([0046](decisions/0046-leo-vetter-held-out-width.md)), under
-vet-v3's "passed" bar as it stands ([0044](decisions/0044-slice-b-three-transits.md)), with the long-period controls'
-vets above, the second list and the two-transit lists, and 410399327's free check on 2027-02-25. The spring re-vets
-take the machine first from February 2027.
+vet-v3's "passed" bar as it stands ([0044](decisions/0044-slice-b-three-transits.md)). Its design reads the
+long-period controls' vets above and 410399327's free check on 2027-02-25; the two-transit lists' pairs stay
+unvetted (0044). The spring re-vets take the machine first from February 2027.
 
 ## 8. Risks and open questions
 
@@ -1196,13 +1196,14 @@ take the machine first from February 2027.
   six stars is on the 2-min target lists read on 2026-10-27 ([facts.toml](../results/predictions/facts.toml)). The
   DDT office approved 241522065-1's proposal on 2026-11-15, and S112's final 2-min target list holds TIC 241522065
   (read 2026-11-28), so its season now has 2-min data coming
-  ([approval.toml](../results/ddt/241522065-1/approval.toml)); the other five have none. A season with no data the
-  test can use in a light curve fetched before 2027-12-31 stays untested
+  ([approval.toml](../results/ddt/241522065-1/approval.toml)); the other five are on none of the lists read. A
+  season with no data the test can use in a light curve fetched before 2027-12-31 stays untested
   ([0040](decisions/0040-predictions-for-held-signals.md), [0041](decisions/0041-revets-as-versions.md)).
 - **RNAAS eligibility:** ExoFOP support answered on 2026-11-18; section 1.1 gives the answer and what follows from it.
 - **LEO-Vetter past 40 d:** LEO-Vetter's paper requires three or more transits and capped its own search at 40 d
-  [T49], and slice B's signals have few transits each. triage-b1's `rubble` of 0.5 counts a transit with half its
-  fit window on data, so a planet with three transits doesn't fail `invalid_transits` when one is partly off data
+  [T49], and slice B's signals have few transits each. triage-b1's `rubble` of 0.5 drops a transit only when half or
+  less of its fit window is on data (triage-v1's 0.75 dropped it at three quarters or less), so a planet with three
+  transits doesn't fail `invalid_transits` when one has more than half its fit window on data
   ([0045](decisions/0045-slice-b-calibrated-values.md)), and triage's completeness measures what the tests cost:
   LEO-Vetter called 220 of the 421 recovered injections planet candidates, with secondary its most frequent
   false-positive fail (76) and `data_gapped` its most frequent false-alarm fail (39)
@@ -1231,8 +1232,9 @@ take the machine first from February 2027.
   whose transit times wander, was found only at three times its period, below the threshold too (section 5.6).
 - **TESS's few next looks:** fewer than half the sample stars get any sector from 108 to 134, a median of 2 each
   (section 3), so a slice B signal's next transit may fall in no sector. vet-v3's held-out check needs two tested
-  seasons, each with two training seasons that hold a transit (`[holdout]` in `criteria/vet-v3.toml`), so a slice B
-  signal with transits in fewer than three seasons can't pass it (section 7, M6).
+  seasons (`src/tess_hunt/checks/holdout.py`), each with two training seasons that hold a transit
+  (`min_training_seasons` in `criteria/vet-v3.toml`'s `[holdout]`), so a slice B signal with transits in fewer than
+  three seasons can't pass it (section 7, M6).
 
 ## 9. Sources
 
@@ -1306,7 +1308,8 @@ M5's facts were read on 2026-10-30 from the pages below, the M5 design's sources
 - https://exofop.ipac.caltech.edu/tess/news.php and https://exofop.ipac.caltech.edu/tess/candidate_help.php: the CTOI
   and RNAAS rules (section 1.1), unchanged
 - https://joss.readthedocs.io/en/latest/submitting.html and https://joss.readthedocs.io/en/latest/policies.html:
-  JOSS's six-month rule and its policy on generative AI (section 1.1)
+  JOSS's six-month rule, its policy on generative AI and its ask that submissions show the human contributions
+  (section 1.1)
 - https://lco.global/sales/networktime/: LCO's network time prices (section 7)
 - https://www.cosmos.esa.int/en/web/gaia/dr4: Gaia DR4's content, read from search results (section 8)
 - MAST's QLP and TESS-SPOC HLSP directories and SPOC's bulk download scripts, read with curl (section 8)
