@@ -203,3 +203,35 @@ def test_cut_short_allows_one_cadence_of_rounding():
     assert not look.cut_short({"n_in": 71, "exposure_min": 2.0}, duration)
     assert look.cut_short({"n_in": 70, "exposure_min": 2.0}, duration)
     assert not look.cut_short({"n_in": 4, "exposure_min": 30.0}, duration)
+
+
+def judged_record() -> dict:
+    """A judgement whose metrics agree with its transit records at rubble 0.75."""
+    transits = [transit(0, 0.010), transit(1, 0.010), transit(2, 0.012, rubble=0.5)]
+    judged = {"metrics": dict(METRICS), "transits": transits, "outcome": "pass"}
+    m = judged["metrics"]
+    m["sig_dep"] = look.box_sig_dep(judged)
+    m["new_N_transit"], m["new_MES"] = look.recounted(m, transits, 0.75)
+    return judged
+
+
+def records(judged: dict) -> dict:
+    return {"injections": [{"tic": 1, "base": judged}], "controls": [], "binaries": []}
+
+
+def test_check_records_stops_on_each_mismatch(monkeypatch):
+    monkeypatch.setattr(look, "recomputed", lambda judged, thresholds, rubble: "pass")
+    look.check_records(records(judged_record()), {}, 0.75)
+    for field, value, message in (
+        ("sig_dep", 9.0, "sig_dep"),
+        ("new_N_transit", 3, "recount differs"),
+        ("new_MES", 1.0, "recount differs"),
+    ):
+        judged = judged_record()
+        judged["metrics"][field] = value
+        with pytest.raises(SystemExit, match=message):
+            look.check_records(records(judged), {}, 0.75)
+    judged = judged_record()
+    judged["outcome"] = "fail"
+    with pytest.raises(SystemExit, match="another verdict"):
+        look.check_records(records(judged), {}, 0.75)

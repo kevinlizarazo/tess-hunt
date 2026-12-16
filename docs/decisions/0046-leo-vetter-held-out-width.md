@@ -37,10 +37,11 @@ injections ("The tests that lose them"), three ways ("The cause", "odd_even"):
   (`main.py` 26-29). Their even depths are NaN, and [decision 0012](0012-leo-vetter-configuration.md) makes a test
   that reads a NaN unjudged and the verdict inconclusive. 8 of them are inconclusive on that alone.
 - **5 fail on epoch.** The search's period is 4.1 to 60.2 s off the injected one. LEO-Vetter's trapezoid fit starts
-  from it and keeps it, and its odd and even fits hold the period fixed and fit the epoch alone (`fits.py` 36-42,
-  `oddeven.py` 54-65 and 139-142), so the period error times the difference of the two parities' mean epoch numbers
-  moves their epochs apart. That product matches the fitted difference to within 3.3 min, against fit errors of 0.3
-  to 1.2 min ("The epoch failures"). All 5 pass at the injected ephemeris.
+  from it and may move it by up to 10% (`fits.py` 36-42), but for these 5 moved it by 0.0 s (`trap dP` in "The epoch
+  failures"). Its odd and even fits then hold the period fixed and fit the epoch alone (`oddeven.py` 54-65 and
+  139-142), so the period error times the difference of the two parities' mean epoch numbers moves their epochs apart.
+  That product matches the fitted difference to within 3.3 min, against fit errors of 0.3 to 1.2 min. All 5 pass at
+  the injected ephemeris.
 - **31 fail on depth, 29 of them with a transit cut by a gap**, here a transit with no more than 0.9 of its fit window
   on data ("Transits cut by a gap"). The box depths take every in-transit cadence of each parity, with errors from the
   white and red noise measured out of transit (`oddeven.py` 14-39, `main.py` 144-159). LEO-Vetter measures how much of
@@ -50,9 +51,10 @@ injections ("The tests that lose them"), three ways ("The cause", "odd_even"):
   only the rest of the fit window, the trend under the held-out transit is the location of the cadences on one side of
   it (`src/tess_hunt/leo.py` 190-193, `wotan/slider.py` 52-61). Such transits scatter about their signal's whole
   transits by 5.01 and 2.00 times the variance LEO-Vetter's errors allow, against 0.84 for whole transits. Without such
-  transits the box difference of 23 of the 31 falls to 3 or below, but that of 19 of the 637 passed rises above 3, so
-  dropping them would not be free even if LEO-Vetter's code could change. Of the other 8, 4 have an expected SNR above
-  300, where a few percent between transits exceeds the errors; 3 of those 4 pass at the injected ephemeris.
+  transits the box difference of 23 of the 31 falls to 3 or below and 2 lose a parity, while that of 7 of the 637
+  passed rises from 3 or below to above 3, so dropping them would not be free even if LEO-Vetter's code could change.
+  Of the other 6, 4 have an expected SNR above 300, where a few percent between transits exceeds the errors; 3 of
+  those 4 pass at the injected ephemeris.
 
 ### secondary
 
@@ -94,9 +96,12 @@ secondary fails 18.
    - Controls: 16 of the 17 pass instead of 15. TOI-747.01, which fails data_gapped at 2.0, passes; TOI-2011.02 fails
      secondary at every width and at its catalog ephemeris. No control that passes at 2.0 fails at 1.0. At 4.0, a
      diagnostic width, TOI-4320.01 and TOI-576.01 fail odd_even.
-   - Eclipsing binaries: odd_even fails 19 of the 60 with even eclipses 0.9 as deep as the odd ones at both widths, and
-     42 instead of 39 at 0.7. LEO-Vetter does not pass 26 instead of 28 at 0.9 and 50 instead of 48 at 0.7.
-   - 1.5 durations, also measured, brings back 18 and loses 3, and TOI-747.01 still fails: 1.0 does better on each.
+   - Eclipsing binaries: of the 60 with even eclipses 0.9 as deep as the odd ones, 2 more pass LEO-Vetter (26 not
+     passed instead of 28), though odd_even fails 19 at both widths. Of the 60 at 0.7, 2 fewer pass (50 not passed
+     instead of 48; odd_even fails 42 instead of 39).
+   - 1.5 durations, also measured, brings back 18 of the 132 and loses 3 of the 637, and TOI-747.01 still fails. It
+     keeps the 0.9 binaries at 28 not passed, where 1.0 lets 2 more of the 60 pass. 1.0 does better on the injections
+     and the controls, 1.5 on the 0.9 binaries.
 
 2. **No change to `[leo]`.** odd_even's limits are in the code. secondary's `Fred > 1.8` and its planet escape are in
    the code; MS5 and MS6 are `[leo]` values, but loosening them passes the secondaries real eclipsing binaries show, and
@@ -106,10 +111,10 @@ secondary fails 18.
 3. **`rubble` stays 0.75.** At slice B's 0.5 ([0045](0045-slice-b-calibrated-values.md)) 6 more of the 132 pass with
    2.0 durations held out and 36 instead of 29 with 1.0, all of the added ones from 16 to 40 d; no passed injection or
    known planet changes, and one more of the 0.9 binaries passes at either width. It isn't proposed: invalid_transits,
-   a false-alarm test the threshold reads, passes 18 of the 26 injections it fails (14 of 22 with 1.0), most of which
-   still fail another test, and slice B's case for it, a planet with three transits that one cut transit fails,
-   is weaker at slice A's 6 transits from 16 to 40 d. The maintainer can add it with the held-out width; the look gives
-   its effect.
+   a false-alarm test the threshold reads, passes 18 of the 26 injections it fails, of which LEO-Vetter then passes 6
+   (14 of 22 with 1.0, of which 7 pass), and slice B's case for it, a planet with three transits that one cut transit
+   fails, is weaker at slice A's 6 transits from 16 to 40 d. The maintainer can add it with the held-out width; the
+   look gives its effect.
 
 4. **On a yes** (M6 design, section 4.9): `criteria/triage-v2.toml`, then a threshold run on M2's null under it. The
    held-out width changes the light curve every false-alarm test reads, so the threshold can move from SDE 20.24. If it
@@ -132,7 +137,8 @@ secondary fails 18.
 - **What stays.** The transits cut in their own window, the epoch failures and secondary's `Fred` need LEO-Vetter's
   code to change, and it is frozen. The change takes back a part of the 132, not most.
 - **`rubble` 0.5's effect** is recomputed from each transit's flags and depth sums, not judged by LEO-Vetter; the
-  recomputation gives every one of LEO-Vetter's 769 verdicts at 0.75, which the look checks before it writes.
+  recount at 0.75 gives LEO-Vetter's own `new_N_transit`, `new_MES` and verdict for every judgement, which the look
+  checks before it writes.
 - **The threshold** under triage-v2 is unknown until the threshold run.
 
 ## Evidence
@@ -141,11 +147,12 @@ secondary fails 18.
   [benchmarks/leo_look.py](../../benchmarks/leo_look.py) from triage completeness run
   `20261017T040740Z-benchmark-triage-completeness-e6719c6-f34c` and the production search
   `20261014T205855Z-search-fe29585-cdf2`'s controls: every number above but those below. Two replays of all 769
-  injections, controls and binaries gave the same file, sha256
-  `2f2235f6b4335d87fd634cb4fc51a61de4d0104e667d9b809726394a1a029e22`.
+  injections, controls and binaries wrote the same judgements, and the file they give is sha256
+  `9cf81649caa936f28eae1127970ea3791377444e15a6041e9af7680357447f09`.
 - Unit tests in [tests/test_leo_look.py](../../tests/test_leo_look.py): the lock check, the held-out criteria, the
   recount of `new_N_transit` and `new_MES` at another `rubble`, the box `sig_dep` from transit sums, the depth
-  deviations, the planted binary and the replay check.
+  deviations, the planted binary, the replay check and the checks of the transit records against LEO-Vetter's own
+  `sig_dep`, `new_N_transit`, `new_MES` and verdicts.
 - [Decision 0029](0029-triage-completeness.md) and its run's
   [summary.md](../../results/benchmarks/20261017T040740Z-benchmark-triage-completeness-e6719c6-f34c/summary.md): the
   769, 637, 123, 9, 36, 24 and 0.761 in Context.

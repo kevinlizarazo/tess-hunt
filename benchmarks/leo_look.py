@@ -341,7 +341,8 @@ def control_jobs(i: dict, workers: int) -> list[dict]:
     check_light_curves(
         hosts.assign(control=False), sorted({int(t) for t in recovered["tic"]}), workers, "search"
     )
-    planets = pd.read_csv("benchmarks/known_planets.csv", dtype={"toi": str}).set_index("toi")
+    planets = pd.read_csv(repo_root() / "benchmarks" / "known_planets.csv", dtype={"toi": str})
+    planets = planets.set_index("toi")
     jobs = []
     for r in recovered.to_dict("records"):
         tic, rank = int(r["tic"]), int(r["rank"])
@@ -462,7 +463,7 @@ CODE = [
         "fits.py",
         36,
         42,
-        "the trapezoid fit starts from the search's period and epoch",
+        "the trapezoid fit starts from the search's period, free to move 10%",
     ),
     ("leo_vetter", "oddeven.py", 54, 65, "the odd and even trapezoid fits hold the period fixed"),
     ("leo_vetter", "oddeven.py", 139, 142, "as do the odd and even transit-model fits"),
@@ -490,6 +491,60 @@ CODE = [
 FAR = 10
 # An expected SNR above which a few percent between transits exceeds LEO-Vetter's errors.
 BRIGHT = 300
+
+
+def has_partial(judged: dict) -> bool:
+    """Whether a judgement has a transit cut by a gap."""
+    return any(t["rubble"] <= WHOLE for t in judged["transits"])
+
+
+def dropped_below_three(judged: dict, rubble: float) -> bool:
+    """Whether recompute_MES's rubble drop leaves a judgement fewer than three transits."""
+    return (
+        "metrics" in judged
+        and any(t["rubble"] <= rubble for t in judged["transits"])
+        and judged["metrics"]["new_N_transit"] < 3
+    )
+
+
+def median_transits(xs: list[dict]) -> float:
+    return float(
+        np.median([x["base"]["metrics"]["N_transit"] for x in xs if "metrics" in x["base"]])
+    )
+
+
+def split_deviations(
+    look: "Look", key: str, partial: bool, short: bool
+) -> list[tuple[float, float]]:
+    """Each transit's deviation from its signal's whole transits (deviations()), for the transits
+    cut by a gap or not (`partial`) whose own window is cut short or not (`short`)."""
+    return [
+        (z, rel)
+        for x in look.items
+        for t, (rubble, z, rel) in zip(x[key].get("transits", []), deviations(x[key]), strict=False)
+        if (rubble <= WHOLE) == partial and cut_short(t, float(x["row"]["duration"])) == short
+    ]
+
+
+def chi_scatter(dev: list[tuple[float, float]]) -> float | None:
+    """The median squared deviation in LEO-Vetter's errors over a chi-square's median."""
+    return float(np.median([z * z for z, _ in dev])) / CHI2_1_MEDIAN if dev else None
+
+
+def box_trade(look: "Look", depth_failed: list[dict], cut: float) -> dict:
+    """The box test from the transits above `cut` alone: the depth failures it brings to 3 or
+    below, those it leaves without a parity, the passed injections it takes from 3 or below to
+    above 3, and how many passed are above 3 with it in all."""
+    fixed = [(x, box_sig_dep(x["base"], cut)) for x in depth_failed]
+    judged = [x["base"] for x in look.passed if "metrics" in x["base"]]
+    after = [(box_sig_dep(j, cut), j["metrics"]["sig_dep"]) for j in judged]
+    return {
+        "cleared": [x for x, v in fixed if v <= 3],
+        "parity lost": [x for x, v in fixed if not np.isfinite(v)],
+        "rose": sum(v > 3 and not before > 3 for v, before in after),
+        "above": sum(v > 3 for v, _ in after),
+        "judged": len(judged),
+    }
 
 
 def odd_even_branch(m: dict) -> str:
@@ -820,7 +875,7 @@ def _cause(look: Look) -> list[str]:
     alone = [x for x in unjudged if x["leo_flux"] == "inconclusive"]
     epoch = [x for x in fails if "epoch" in odd_even_branch(x["base"]["metrics"])]
     depth = [x for x in fails if "depth" in odd_even_branch(x["base"]["metrics"])]
-    shifts, misses, errors = [], [], []
+    shifts, misses, errors, moved = [], [], [], []
     for x in epoch:
         m, ts = x["base"]["metrics"], x["base"]["transits"]
         dp = (float(x["row"]["period"]) - float(x["row"]["inj_period"])) * 1440
@@ -830,21 +885,15 @@ def _cause(look: Look) -> list[str]:
         shifts.append(abs(dp) * 60)
         misses.append(abs(-dn * dp - (m["trap_even_epo"] - m["trap_odd_epo"]) * 1440))
         errors += [m["trap_odd_epo_err"] * 1440, m["trap_even_epo_err"] * 1440]
+        moved.append(abs(m["trap_per"] - float(x["row"]["period"])) * 86400)
 
     def scatter(partial, short, key="base"):
-        dev = [
-            z
-            for x in look.items
-            for t, (rubble, z, _) in zip(
-                x[key].get("transits", []), deviations(x[key]), strict=False
-            )
-            if (rubble <= WHOLE) == partial and cut_short(t, float(x["row"]["duration"])) == short
-        ]
-        return fmt(float(np.median(np.square(dev))) / CHI2_1_MEDIAN)
+        return fmt(chi_scatter(split_deviations(look, key, partial, short)))
 
-    with_partial = sum(any(t["rubble"] <= WHOLE for t in x["base"]["transits"]) for x in depth)
-    cleared = sum(box_sig_dep(x["base"], WHOLE) <= 3 for x in depth)
-    rest = [x for x in depth if not box_sig_dep(x["base"], WHOLE) <= 3]
+    with_partial = sum(has_partial(x["base"]) for x in depth)
+    trade = box_trade(look, depth, WHOLE)
+    settled = trade["cleared"] + trade["parity lost"]
+    rest = [x for x in depth if x not in settled]
     bright = [x for x in rest if float(x["row"]["expected_snr"]) > BRIGHT]
     secondary = [x for x in look.lost if "secondary" in x["base"]["fp_failed"]]
     red = sum(x["base"]["metrics"]["Fred"] > 1.8 for x in secondary)
@@ -862,23 +911,10 @@ def _cause(look: Look) -> list[str]:
     short_items = [x for x in look.items if x["bin"] != label]
     long_lost = [x for x in long_items if x["leo_flux"] != "pass"]
 
-    def transits(xs):
-        return fmt(
-            float(
-                np.median([x["base"]["metrics"]["N_transit"] for x in xs if "metrics" in x["base"]])
-            ),
-            0,
-        )
-
     def failing(test, xs):
         return sum(test in tests_of(x["base"]) for x in xs)
 
-    dropped = sum(
-        "metrics" in x["base"]
-        and any(t["rubble"] <= look.rubble for t in x["base"]["transits"])
-        and x["base"]["metrics"]["new_N_transit"] < 3
-        for x in long_items
-    )
+    dropped = sum(dropped_below_three(x["base"], look.rubble) for x in long_items)
     return [
         "## The cause",
         "",
@@ -893,9 +929,10 @@ def _cause(look: Look) -> list[str]:
         f"inconclusive (decision 0012). Inconclusive on that alone: {len(alone)} of the "
         f"{len(unjudged)}.",
         f"- {len(epoch)} fail on epoch. The search's period is off by {fmt(min(shifts), 1)} to "
-        f"{fmt(max(shifts), 1)} s. LEO-Vetter's trapezoid fit starts from it (`fits.py` 36-42) and "
-        "the odd and even fits hold the period fixed and fit the epoch alone (`oddeven.py` 54-65, "
-        "139-142), so a period error moves the two parities' epochs apart by it times the "
+        f"{fmt(max(shifts), 1)} s. LEO-Vetter's trapezoid fit starts from it and may move it by "
+        f"up to 10% (`fits.py` 36-42), but moved it by {fmt(max(moved), 1)} s at most for these "
+        f"{len(epoch)} (`trap dP`). The odd and even fits then hold the period fixed and fit the "
+        "epoch alone (`oddeven.py` 54-65, 139-142), so a period error moves the two parities' epochs apart by it times the "
         "difference of their mean epoch numbers. That product matches the fitted difference to "
         f"within {fmt(max(misses), 1)} min, against fit errors of {fmt(min(errors), 1)} to "
         f"{fmt(max(errors), 1)} min. At the injected ephemeris "
@@ -912,8 +949,10 @@ def _cause(look: Look) -> list[str]:
         "the cadences left on one side (`wotan/slider.py` 52-61). Such transits scatter about their "
         f"signal's whole transits by {scatter(True, True)} and {scatter(True, False)} times the "
         f"variance LEO-Vetter's errors allow, against {scatter(False, False)} for whole transits. "
-        f"{with_partial} of the {len(depth)} have such a transit; without them the box difference "
-        f"falls to 3 or below for {cleared}. Of the other {len(rest)}, {len(bright)} have an "
+        f"{with_partial} of the {len(depth)} have such a transit. Without them the box difference "
+        f"falls to 3 or below for {len(trade['cleared'])} and {len(trade['parity lost'])} lose a "
+        f"parity, while it rises above 3 for {trade['rose']} of the {trade['judged']} passed. Of "
+        f"the other {len(rest)}, {len(bright)} have an "
         f"expected SNR above {BRIGHT}, where a few percent between transits, from a long exposure "
         "smearing the transit or the search's ephemeris drifting across the box, is more than the "
         f"errors allow; at the injected ephemeris {sum(look.outcome(x, 'truth') == 'pass' for x in bright)} "
@@ -933,8 +972,8 @@ def _cause(look: Look) -> list[str]:
         "planet.",
         "",
         f"**The {LONG[0]} to {LONG[1]} d bin.** LEO-Vetter passes {len(long_items) - len(long_lost)} "
-        f"of its {len(long_items)} injections. They have {transits(long_items)} transits at the "
-        f"median against {transits(short_items)} below {LONG[0]} d, so a transit cut by a gap "
+        f"of its {len(long_items)} injections. They have {fmt(median_transits(long_items), 0)} "
+        f"transits at the median against {fmt(median_transits(short_items), 0)} below {LONG[0]} d, so a transit cut by a gap "
         "weighs more in each parity's depth, a dropped transit leaves fewer than three, and one "
         f"parity can be empty. Of its {len(long_lost)} lost, odd_even fails or leaves unjudged "
         f"{failing('odd_even', long_lost)} ({failing('odd_even', short_items)} below {LONG[0]} d), "
@@ -1035,7 +1074,7 @@ def _partial(look: Look, depth_failed: list[dict]) -> list[str]:
             ]
             row += [
                 len(dev),
-                fmt(float(np.median([z * z for z, _ in dev])) / CHI2_1_MEDIAN if dev else None),
+                fmt(chi_scatter(dev)),
                 fmt(float(np.median([abs(r) for _, r in dev])) if dev else None, 3),
             ]
         rows.append(row)
@@ -1046,38 +1085,29 @@ def _partial(look: Look, depth_failed: list[dict]) -> list[str]:
             "cut short" if short else "all on data",
         ]
         for key in ("base", "hold 1"):
-            dev = [
-                (z, rel)
-                for x in look.items
-                for t, (rubble, z, rel) in zip(
-                    x[key].get("transits", []), deviations(x[key]), strict=False
-                )
-                if (rubble <= WHOLE) == partial
-                and cut_short(t, float(x["row"]["duration"])) == short
-            ]
+            dev = split_deviations(look, key, partial, short)
             row += [
                 len(dev),
-                fmt(float(np.median([z * z for z, _ in dev])) / CHI2_1_MEDIAN if dev else None),
+                fmt(chi_scatter(dev)),
                 fmt(float(np.median([abs(r) for _, r in dev])) if dev else None, 3),
             ]
         kinds.append(row)
     judged = [x for x in look.passed if "metrics" in x["base"]]
     cuts = []
     for cut in (look.rubble, WHOLE):
-        fixed = [box_sig_dep(x["base"], cut) for x in depth_failed]
-        risen = [box_sig_dep(x["base"], cut) for x in judged]
+        trade = box_trade(look, depth_failed, cut)
         cuts.append(
             [
                 f"{cut:g}",
-                f"{sum(v <= 3 for v in fixed if np.isfinite(v))}/{len(depth_failed)}",
-                sum(not np.isfinite(v) for v in fixed),
-                f"{sum(v > 3 for v in risen if np.isfinite(v))}/{len(judged)}",
+                f"{len(trade['cleared'])}/{len(depth_failed)}",
+                len(trade["parity lost"]),
+                f"{trade['rose']}/{trade['judged']}",
+                f"{trade['above']}/{trade['judged']}",
             ]
         )
-    with_partial = sum(
-        any(t["rubble"] <= WHOLE for t in x["base"]["transits"]) for x in depth_failed
-    )
-    passed_partial = sum(any(t["rubble"] <= WHOLE for t in x["base"]["transits"]) for x in judged)
+    already = sum(x["base"]["metrics"]["sig_dep"] > 3 for x in judged)
+    with_partial = sum(has_partial(x["base"]) for x in depth_failed)
+    passed_partial = sum(has_partial(x["base"]) for x in judged)
     return [
         "### Transits cut by a gap",
         "",
@@ -1105,11 +1135,17 @@ def _partial(look: Look, depth_failed: list[dict]) -> list[str]:
         ),
         "",
         "The box test with only the transits above a `rubble` (triage-v1's, and whole transits): "
-        "how many of the depth failures fall to 3 or below, how many lose a parity, and how many "
-        "passed injections rise above 3 (the box alone; the trapezoid and model fits, which the "
-        "depth branch also needs, cannot be redone from the record):",
+        "how many of the depth failures fall to 3 or below, how many lose a parity, how many passed "
+        "injections rise from 3 or below to above 3, and how many passed are above 3 in all "
+        f"({already} passed injections are above 3 with every transit, passing on the trapezoid "
+        "and model depths). The box alone; the trapezoid and model fits, which the depth branch also needs, "
+        "cannot be redone from the record:",
         "",
-        *table(["rubble above", "failures at 3 or below", "a parity lost", "passed above 3"], cuts),
+        *table(
+            ["rubble above", "failures at 3 or below", "a parity lost", "passed rising above 3"]
+            + ["passed above 3"],
+            cuts,
+        ),
         "",
     ]
 
@@ -1302,20 +1338,13 @@ def _long(look: Look) -> list[str]:
         ("1 to 16 d", [x for x in look.items if x["bin"] != label]),
         (f"{LONG[0]} to {LONG[1]} d", [x for x in look.items if x["bin"] == label]),
     ):
-        judged = [x for x in xs if "metrics" in x["base"]]
-        n = [x["base"]["metrics"]["N_transit"] for x in judged]
-        dropped = [
-            x
-            for x in judged
-            if any(t["rubble"] <= look.rubble for t in x["base"]["transits"])
-            and x["base"]["metrics"]["new_N_transit"] < 3
-        ]
+        dropped = [x for x in xs if dropped_below_three(x["base"], look.rubble)]
         count = {
             t: sum(t in tests_of(x["base"]) for x in xs)
             for t in ("odd_even", "secondary", "invalid_transits", "non_unique", "data_gapped")
         }
         rows.append(
-            [name, len(xs), sum(x["leo_flux"] == "pass" for x in xs), fmt(float(np.median(n)), 0)]
+            [name, len(xs), sum(x["leo_flux"] == "pass" for x in xs), fmt(median_transits(xs), 0)]
             + [count[t] for t in count]
             + [len(dropped)]
         )
@@ -1335,17 +1364,19 @@ def _long(look: Look) -> list[str]:
     ]
 
 
-def rubble_cleared(look: Look, key: str, value: float) -> tuple[int, int]:
-    """How many injections invalid_transits fails under a variant, and how many of them it passes
-    at another rubble."""
+def rubble_cleared(look: Look, key: str, value: float) -> tuple[int, int, int]:
+    """How many injections invalid_transits fails under a variant, how many of them it passes at
+    another rubble, and how many of those LEO-Vetter then passes."""
     failing = [x[key] for x in look.items if "invalid_transits" in tests_of(x[key])]
-    cleared = 0
+    cleared = passed = 0
     for judged in failing:
         m = dict(judged["metrics"])
         m["new_N_transit"], m["new_MES"] = recounted(m, judged["transits"], value)
         o = leo.evaluate(m, look.thresholds)
-        cleared += "invalid_transits" not in [*o.fa_failed, *o.fp_failed, *o.unknown]
-    return cleared, len(failing)
+        if "invalid_transits" not in [*o.fa_failed, *o.fp_failed, *o.unknown]:
+            cleared += 1
+            passed += outcome_of(o.disposition) == "pass"
+    return cleared, len(failing), passed
 
 
 def _variants_table(look: Look) -> list[str]:
@@ -1408,8 +1439,8 @@ def _variants_table(look: Look) -> list[str]:
         ),
         "",
         f"At rubble 0.5 invalid_transits, a false-alarm test, passes {base[0]} of the {base[1]} "
-        f"injections it fails at {look.rubble:g}, and {narrow[0]} of {narrow[1]} with 1.0 durations "
-        "held out.",
+        f"injections it fails at {look.rubble:g}, of which LEO-Vetter passes {base[2]}; with 1.0 "
+        f"durations held out, {narrow[0]} of {narrow[1]}, of which it passes {narrow[2]}.",
         "",
         "The share LEO-Vetter passes by injected period under each (triage completeness's `leo_pc`):",
         "",
@@ -1513,19 +1544,38 @@ def _binaries(look: Look) -> list[str]:
     ]
 
 
+def same(a: float, b: float, rtol: float) -> bool:
+    return bool(np.isclose(a, b, rtol=rtol, atol=0.0) or (np.isnan(a) and np.isnan(b)))
+
+
+def check_records(raw: dict, thresholds: dict, rubble: float) -> None:
+    """Stops unless every judgement's transit sums give LEO-Vetter's own box sig_dep, and the
+    rubble recount at triage-v1's rubble its new_N_transit, new_MES and verdict, which the
+    offline rubble variants and the box analyses rest on."""
+    for group in ("injections", "controls", "binaries"):
+        for x in raw[group]:
+            for key, judged in x.items():
+                if not isinstance(judged, dict) or "metrics" not in judged:
+                    continue
+                name = f"{group} TIC {x['tic']} {key}"
+                m = judged["metrics"]
+                if not same(box_sig_dep(judged), m["sig_dep"], 1e-6):
+                    raise SystemExit(f"{name}: the transit sums do not give LEO-Vetter's sig_dep")
+                n, mes = recounted(m, judged["transits"], rubble)
+                if n != m["new_N_transit"] or not same(mes, m["new_MES"], 1e-9):
+                    raise SystemExit(f"{name}: the rubble recount differs from LEO-Vetter's")
+                if recomputed(judged, thresholds, rubble) != judged["outcome"]:
+                    raise SystemExit(f"{name}: the rubble recount gives another verdict")
+
+
 def report(raw: dict) -> str:
+    # The output quotes the installed package's lines under LEO_VETTER's name.
+    if metadata.version("leo-vetter") != LEO_VETTER:
+        raise SystemExit(
+            f"LEO-Vetter {metadata.version('leo-vetter')} is installed, not {LEO_VETTER}"
+        )
     look = Look(raw)
-    # The per-transit sums must give LEO-Vetter's own box sig_dep, and recomputed() at triage-v1's
-    # rubble every verdict LEO-Vetter gave.
-    for x in look.items:
-        b = x["base"]
-        if "metrics" not in b:
-            continue
-        box, sig_dep = box_sig_dep(b), b["metrics"]["sig_dep"]
-        if not (np.isclose(box, sig_dep, rtol=1e-6) or (np.isnan(box) and np.isnan(sig_dep))):
-            raise SystemExit(f"TIC {x['tic']}: the transit sums do not give LEO-Vetter's sig_dep")
-        if look.outcome(x, f"rubble {look.rubble:g} at hold {look.hold:g}") != b["outcome"]:
-            raise SystemExit(f"TIC {x['tic']}: the rubble recomputation differs from LEO-Vetter")
+    check_records(raw, look.thresholds, look.rubble)
     lines = _header(look) + _cause(look) + _tests(look) + _odd_even(look) + _secondary(look)
     lines += _long(look)
     lines += _variants_table(look) + _changes(look) + _controls(look) + _binaries(look)
