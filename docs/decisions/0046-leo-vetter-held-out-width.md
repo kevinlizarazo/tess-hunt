@@ -51,10 +51,10 @@ injections ("The tests that lose them"), three ways ("The cause", "odd_even"):
   only the rest of the fit window, the trend under the held-out transit is the location of the cadences on one side of
   it (`src/tess_hunt/leo.py` 190-193, `wotan/slider.py` 52-61). Such transits scatter about their signal's whole
   transits by 5.01 and 2.00 times the variance LEO-Vetter's errors allow, against 0.84 for whole transits. Without such
-  transits the box difference of 23 of the 31 falls to 3 or below and 2 lose a parity, while that of 7 of the 637
-  passed rises from 3 or below to above 3, so dropping them would not be free even if LEO-Vetter's code could change.
-  Of the other 6, 4 have an expected SNR above 300, where a few percent between transits exceeds the errors; 3 of
-  those 4 pass at the injected ephemeris.
+  transits the box difference of 23 of the 31 falls to 3 or below and 2 lose a parity. Of the 637 passed, that of 7
+  rises from 3 or below to above 3, and 10 lose a parity, which 0012's rule makes inconclusive. So dropping such
+  transits would not be free even if LEO-Vetter's code could change. Of the other 6, 4 have an expected SNR above
+  300, where a few percent between transits exceeds the errors; 3 of those 4 pass at the injected ephemeris.
 
 ### secondary
 
@@ -148,7 +148,7 @@ secondary fails 18.
   `20261017T040740Z-benchmark-triage-completeness-e6719c6-f34c` and the production search
   `20261014T205855Z-search-fe29585-cdf2`'s controls: every number above but those below. Two replays of all 769
   injections, controls and binaries wrote the same judgements, and the file they give is sha256
-  `9cf81649caa936f28eae1127970ea3791377444e15a6041e9af7680357447f09`.
+  `fef041c48e664827696715f05e9484b04f60dbc734d988f5afeeba0034373107`.
 - Unit tests in [tests/test_leo_look.py](../../tests/test_leo_look.py): the lock check, the held-out criteria, the
   recount of `new_N_transit` and `new_MES` at another `rubble`, the box `sig_dep` from transit sums, the depth
   deviations, the planted binary, the replay check and the checks of the transit records against LEO-Vetter's own

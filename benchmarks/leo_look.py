@@ -28,7 +28,9 @@ for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMB
 
 import argparse  # noqa: E402
 import json  # noqa: E402
+import re  # noqa: E402
 import subprocess  # noqa: E402
+import textwrap  # noqa: E402
 import tomllib  # noqa: E402
 from collections import Counter  # noqa: E402
 from importlib import metadata  # noqa: E402
@@ -534,7 +536,7 @@ def chi_scatter(dev: list[tuple[float, float]]) -> float | None:
 def box_trade(look: "Look", depth_failed: list[dict], cut: float) -> dict:
     """The box test from the transits above `cut` alone: the depth failures it brings to 3 or
     below, those it leaves without a parity, the passed injections it takes from 3 or below to
-    above 3, and how many passed are above 3 with it in all."""
+    above 3, those it leaves without a parity, and how many passed are above 3 with it in all."""
     fixed = [(x, box_sig_dep(x["base"], cut)) for x in depth_failed]
     judged = [x["base"] for x in look.passed if "metrics" in x["base"]]
     after = [(box_sig_dep(j, cut), j["metrics"]["sig_dep"]) for j in judged]
@@ -542,6 +544,7 @@ def box_trade(look: "Look", depth_failed: list[dict], cut: float) -> dict:
         "cleared": [x for x, v in fixed if v <= 3],
         "parity lost": [x for x, v in fixed if not np.isfinite(v)],
         "rose": sum(v > 3 and not before > 3 for v, before in after),
+        "passed parity lost": sum(not np.isfinite(v) for v, _ in after),
         "above": sum(v > 3 for v, _ in after),
         "judged": len(judged),
     }
@@ -932,8 +935,9 @@ def _cause(look: Look) -> list[str]:
         f"{fmt(max(shifts), 1)} s. LEO-Vetter's trapezoid fit starts from it and may move it by "
         f"up to 10% (`fits.py` 36-42), but moved it by {fmt(max(moved), 1)} s at most for these "
         f"{len(epoch)} (`trap dP`). The odd and even fits then hold the period fixed and fit the "
-        "epoch alone (`oddeven.py` 54-65, 139-142), so a period error moves the two parities' epochs apart by it times the "
-        "difference of their mean epoch numbers. That product matches the fitted difference to "
+        "epoch alone (`oddeven.py` 54-65, 139-142), so a period error moves the two parities' "
+        "epochs apart by it times the difference of their mean epoch numbers. That product "
+        "matches the fitted difference to "
         f"within {fmt(max(misses), 1)} min, against fit errors of {fmt(min(errors), 1)} to "
         f"{fmt(max(errors), 1)} min. At the injected ephemeris "
         f"{sum(look.outcome(x, 'truth') == 'pass' for x in epoch)} of the {len(epoch)} pass.",
@@ -951,7 +955,8 @@ def _cause(look: Look) -> list[str]:
         f"variance LEO-Vetter's errors allow, against {scatter(False, False)} for whole transits. "
         f"{with_partial} of the {len(depth)} have such a transit. Without them the box difference "
         f"falls to 3 or below for {len(trade['cleared'])} and {len(trade['parity lost'])} lose a "
-        f"parity, while it rises above 3 for {trade['rose']} of the {trade['judged']} passed. Of "
+        f"parity, while of the {trade['judged']} passed it rises above 3 for {trade['rose']} and "
+        f"{trade['passed parity lost']} lose a parity, which makes them inconclusive. Of "
         f"the other {len(rest)}, {len(bright)} have an "
         f"expected SNR above {BRIGHT}, where a few percent between transits, from a long exposure "
         "smearing the transit or the search's ephemeris drifting across the box, is more than the "
@@ -973,8 +978,9 @@ def _cause(look: Look) -> list[str]:
         "",
         f"**The {LONG[0]} to {LONG[1]} d bin.** LEO-Vetter passes {len(long_items) - len(long_lost)} "
         f"of its {len(long_items)} injections. They have {fmt(median_transits(long_items), 0)} "
-        f"transits at the median against {fmt(median_transits(short_items), 0)} below {LONG[0]} d, so a transit cut by a gap "
-        "weighs more in each parity's depth, a dropped transit leaves fewer than three, and one "
+        f"transits at the median against {fmt(median_transits(short_items), 0)} below {LONG[0]} d, "
+        "so a transit cut by a gap weighs more in each parity's depth, a dropped transit leaves "
+        "fewer than three, and one "
         f"parity can be empty. Of its {len(long_lost)} lost, odd_even fails or leaves unjudged "
         f"{failing('odd_even', long_lost)} ({failing('odd_even', short_items)} below {LONG[0]} d), "
         f"invalid_transits {failing('invalid_transits', long_lost)} ({dropped} left with fewer "
@@ -1102,6 +1108,7 @@ def _partial(look: Look, depth_failed: list[dict]) -> list[str]:
                 f"{len(trade['cleared'])}/{len(depth_failed)}",
                 len(trade["parity lost"]),
                 f"{trade['rose']}/{trade['judged']}",
+                f"{trade['passed parity lost']}/{trade['judged']}",
                 f"{trade['above']}/{trade['judged']}",
             ]
         )
@@ -1135,15 +1142,16 @@ def _partial(look: Look, depth_failed: list[dict]) -> list[str]:
         ),
         "",
         "The box test with only the transits above a `rubble` (triage-v1's, and whole transits): "
-        "how many of the depth failures fall to 3 or below, how many lose a parity, how many passed "
-        "injections rise from 3 or below to above 3, and how many passed are above 3 in all "
+        "how many of the depth failures fall to 3 or below, how many lose a parity, how many "
+        "passed injections rise from 3 or below to above 3, how many lose a parity (which makes "
+        "odd_even unjudged and the verdict inconclusive), and how many passed are above 3 in all "
         f"({already} passed injections are above 3 with every transit, passing on the trapezoid "
-        "and model depths). The box alone; the trapezoid and model fits, which the depth branch also needs, "
-        "cannot be redone from the record:",
+        "and model depths). The box alone; the trapezoid and model fits, which the depth branch "
+        "also needs, cannot be redone from the record:",
         "",
         *table(
             ["rubble above", "failures at 3 or below", "a parity lost", "passed rising above 3"]
-            + ["passed above 3"],
+            + ["passed losing a parity", "passed above 3"],
             cuts,
         ),
         "",
@@ -1568,6 +1576,33 @@ def check_records(raw: dict, thresholds: dict, rubble: float) -> None:
                     raise SystemExit(f"{name}: the rubble recount gives another verdict")
 
 
+# Markdown that starts a block when a wrapped line begins with it.
+BLOCK_START = re.compile(r"(- |\* |\+ |> |#|\||\d+[.)] )")
+
+
+def wrapped(lines: list[str], width: int = 120) -> list[str]:
+    """Prose and list items wrapped at `width`; tables, headings and code blocks as they are."""
+    out, code = [], False
+    for line in lines:
+        if line.startswith("```"):
+            code = not code
+        if code or len(line) <= width or line.startswith(("|", "#", "```")):
+            out.append(line)
+            continue
+        item = line.startswith("- ")
+        parts = textwrap.wrap(
+            line,
+            width,
+            subsequent_indent="  " if item else "",
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        if any(BLOCK_START.match(part.lstrip()) for part in parts[1:]):
+            raise SystemExit(f"wrapping would start a markdown block: {line[:60]}")
+        out += parts
+    return out
+
+
 def report(raw: dict) -> str:
     # The output quotes the installed package's lines under LEO_VETTER's name.
     if metadata.version("leo-vetter") != LEO_VETTER:
@@ -1581,7 +1616,7 @@ def report(raw: dict) -> str:
     lines += _variants_table(look) + _changes(look) + _controls(look) + _binaries(look)
     lines += _lost_table(look)
     lines += ["## LEO-Vetter's code", ""] + code_lines()
-    return "\n".join(lines).rstrip("\n") + "\n"
+    return "\n".join(wrapped(lines)).rstrip("\n") + "\n"
 
 
 if __name__ == "__main__":

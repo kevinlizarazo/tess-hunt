@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -222,10 +223,14 @@ def records(judged: dict) -> dict:
 def test_check_records_stops_on_each_mismatch(monkeypatch):
     monkeypatch.setattr(look, "recomputed", lambda judged, thresholds, rubble: "pass")
     look.check_records(records(judged_record()), {}, 0.75)
+    good = judged_record()["metrics"]
     for field, value, message in (
-        ("sig_dep", 9.0, "sig_dep"),
-        ("new_N_transit", 3, "recount differs"),
-        ("new_MES", 1.0, "recount differs"),
+        ("sig_dep", good["sig_dep"] * (1 + 1e-4), "sig_dep"),
+        ("sig_dep", np.nan, "sig_dep"),
+        ("new_N_transit", good["new_N_transit"] + 1, "recount differs"),
+        ("new_N_transit", good["new_N_transit"] - 1, "recount differs"),
+        ("new_MES", good["new_MES"] * (1 + 1e-6), "recount differs"),
+        ("new_MES", np.nan, "recount differs"),
     ):
         judged = judged_record()
         judged["metrics"][field] = value
@@ -235,3 +240,51 @@ def test_check_records_stops_on_each_mismatch(monkeypatch):
     judged["outcome"] = "fail"
     with pytest.raises(SystemExit, match="another verdict"):
         look.check_records(records(judged), {}, 0.75)
+
+
+def test_check_records_allows_rounding_and_a_shared_nan(monkeypatch):
+    monkeypatch.setattr(look, "recomputed", lambda judged, thresholds, rubble: "pass")
+    judged = judged_record()
+    judged["metrics"]["sig_dep"] *= 1 + 1e-8
+    judged["metrics"]["new_MES"] *= 1 + 1e-12
+    look.check_records(records(judged), {}, 0.75)
+    one_parity = judged_record()
+    one_parity["transits"] = [t for t in one_parity["transits"] if t["odd"]]
+    one_parity["metrics"]["sig_dep"] = np.nan
+    n, mes = look.recounted(one_parity["metrics"], one_parity["transits"], 0.75)
+    one_parity["metrics"]["new_N_transit"], one_parity["metrics"]["new_MES"] = n, mes
+    look.check_records(records(one_parity), {}, 0.75)
+    one_parity["metrics"]["sig_dep"] = 1.0
+    with pytest.raises(SystemExit, match="sig_dep"):
+        look.check_records(records(one_parity), {}, 0.75)
+
+
+def test_check_records_covers_every_group_and_width(monkeypatch):
+    monkeypatch.setattr(look, "recomputed", lambda judged, thresholds, rubble: "pass")
+    for group in ("injections", "controls", "binaries"):
+        for key in ("base", "hold 1"):
+            bad = judged_record()
+            bad["metrics"]["sig_dep"] *= 2
+            raw = {"injections": [], "controls": [], "binaries": []}
+            raw[group] = [{"tic": 1, "base": judged_record(), "hold 1": judged_record()}]
+            raw[group][0][key] = bad
+            with pytest.raises(SystemExit, match=f"{group} TIC 1 {key}"):
+                look.check_records(raw, {}, 0.75)
+
+
+def test_report_stops_under_another_leo_vetter(monkeypatch):
+    monkeypatch.setattr(look, "metadata", SimpleNamespace(version=lambda name: "1.2.1"))
+    with pytest.raises(SystemExit, match="1.2.1 is installed, not 1.2.0"):
+        look.report({})
+
+
+def test_wrapped_wraps_prose_and_items_only():
+    prose = look.wrapped([("word " * 40).strip()])
+    assert len(prose) == 2 and all(len(line) <= 120 and line[0] == "w" for line in prose)
+    item = look.wrapped([("- " + "word " * 40).strip()])
+    assert item[0].startswith("- ") and item[1].startswith("  word")
+    assert all(len(line) <= 120 for line in item)
+    kept = ["| " + "x | " * 60, "```python", "    " + "y" * 130, "```"]
+    assert look.wrapped(kept) == kept
+    with pytest.raises(SystemExit, match="markdown block"):
+        look.wrapped(["a" * 119 + " - b"])
