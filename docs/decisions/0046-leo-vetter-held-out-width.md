@@ -1,7 +1,7 @@
 # 0046: Why LEO-Vetter fails slice A's injected planets, and a narrower held-out width
 
 - Date: 2026-12-16
-- Status: Proposed; awaiting the maintainer's answer. Written by the M6 build (Task 8).
+- Status: Accepted by the maintainer on 2026-12-16 (the answer below). Written by the M6 build (Task 8).
 
 ## Context
 
@@ -121,6 +121,13 @@ secondary fails 18.
    stays, a triage run on M2's production search under triage-v2; if it rises, slice A's production search reruns
    with its controls at the new threshold (about 15 h) before that triage run; if it would fall, the change isn't made
    in M6. Any signal the change adds goes to M7 with slice B's shortlist.
+
+## The maintainer's answer
+
+Yes, on 2026-12-16: the held-out width at 1.0 in
+[`criteria/triage-v2.toml`](../../criteria/triage-v2.toml), triage-v1 with that one value changed. No `[leo]`
+change, and `rubble` stays 0.75. The threshold run on M2's null under triage-v2 and what follows from it, per
+point 4 above, are recorded here when they run.
 
 ## Limitations
 
