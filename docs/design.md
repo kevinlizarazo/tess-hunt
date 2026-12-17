@@ -44,8 +44,10 @@ Consequences for this design:
 - The endpoint is the Zenodo, preregistration and DDT route, not a CTOI. A signal that passes goes out as a Zenodo
   preprint and dataset rendered from its published record (2026-11-02,
   [0043](decisions/0043-the-preprint-for-a-pass.md)).
-- Methods stay close to published tools in their published configurations (LEO-Vetter, TRICERATOPS). A later RNAAS
-  can then cite them. The search is BLS ([0007](decisions/0007-search-engine.md)).
+- Methods stay close to published tools in their published configurations (LEO-Vetter, TRICERATOPS), so a later
+  Research Note with more than one candidate can cite them beside a peer-reviewed methods paper. Slice A's search is
+  BLS ([0007](decisions/0007-search-engine.md)); slice B's groups single dips
+  ([0044](decisions/0044-slice-b-three-transits.md)).
 - ExoFOP support answered on 2026-11-18: a Research Note no longer takes a single object found by an open-source
   search, a note with more than one candidate could try, and a CTOI needs either a Research Note that cites
   methodology already peer reviewed or a peer-reviewed paper. ExoFOP's candidate help page says the same of notes
