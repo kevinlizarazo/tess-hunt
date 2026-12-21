@@ -208,6 +208,12 @@ The three CSV files share these columns. Times are BTJD (BJD_TDB - 2457000).
 - `ruwe`: the star's Gaia DR3 RUWE, under Gaia's licence (above).
 - `shortlisted`: `True` only when novelty, LEO-Vetter and pixels all pass.
 
+Slice A has two triage runs. `20261015T155441Z-triage-7b12e25-3f57` is M2's, under `criteria/triage-v1.toml`, and
+the one M3 vetted from. `20261217T141113Z-triage-f7befff-2793` is M6's, under `criteria/triage-v2.toml`
+([decision 0046](../docs/decisions/0046-leo-vetter-held-out-width.md)), on the production search run again at
+triage-v2's threshold (`benchmarks/20261216T195600Z-search-f7befff-c0d5` and
+`benchmarks/20261216T124631Z-threshold-f7befff-7e8f`); 0046 lists what it adds and drops.
+
 A slice B triage run ([decision 0044](../docs/decisions/0044-slice-b-three-transits.md)) adds two lists of pairs
 of dips: `two_transit.csv`, one row per pair on the stars whose pairs use at most 5 distinct dips, and
 `two_transit_many_dips.csv`, one row per star with more. No row of either is vetted, a candidate or preregistered,

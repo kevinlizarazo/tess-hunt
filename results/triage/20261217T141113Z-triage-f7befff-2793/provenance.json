@@ -1,0 +1,125 @@
+{
+  "argv": [
+    "tess-hunt",
+    "triage",
+    "run",
+    "--search",
+    "$TESS_HUNT_DATA/runs/20261216T195600Z-search-f7befff-c0d5",
+    "--threshold",
+    "$TESS_HUNT_DATA/runs/20261216T124631Z-threshold-f7befff-7e8f",
+    "--catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-13T163454Z",
+    "--mask-catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-13",
+    "--targets",
+    "$TESS_HUNT_DATA/runs/20261013T031523Z-targets-cce2f6e-b0d4/targets.parquet",
+    "--criteria-triage",
+    "criteria/triage-v2.toml",
+    "--workers",
+    "12",
+    "--production"
+  ],
+  "criteria": [
+    {
+      "file": "criteria/search-v2.toml",
+      "sha256": "16d5906d2ea2a9e685fe05ab02758254e358e41113e9517721368a54a978890d"
+    },
+    {
+      "file": "criteria/triage-v2.toml",
+      "sha256": "ebc159afa801097535226f072671222e623968208bbb400c0e7d5eaa7e6b4de4"
+    }
+  ],
+  "ended_at": "2026-12-18T00:16:44.046076+00:00",
+  "git": {
+    "commit": "f7befff499834f620049aef08abc7180799c3e3f",
+    "dirty_paths": []
+  },
+  "inputs": {
+    "catalog_manifest": {
+      "file": "manifest.json",
+      "sha256": "5fecac30d23d7afc143bae3c0c3d5ca56a055e0be73c7b4fe3c051bd4e497a75"
+    },
+    "known": {
+      "file": "known.parquet",
+      "sha256": "8b21e82ba0fd6a5f0b4be271b0eb77a34c112d0fd91cd334a2d8412a431db867"
+    },
+    "mask_ctoi.csv": {
+      "file": "ctoi.csv",
+      "sha256": "1059ac9235aa11d4bf914153ddc0278431709f090607497325a9b7c208911bb4"
+    },
+    "mask_pscomppars.csv": {
+      "file": "pscomppars.csv",
+      "sha256": "c7281981ad065f2b91fcc5871c449167051a80b187ffd63f4930090b1c74778a"
+    },
+    "mask_toi.csv": {
+      "file": "toi.csv",
+      "sha256": "f8c8085178780e343a7e84dc8938023fada22a5bfbf895265ba1916624f1cd0b"
+    },
+    "search_signals": {
+      "file": "signals.parquet",
+      "sha256": "fe92ab25d812e198d790b0eae0e008f1867f318bb8b24d780318a6137651ff8e"
+    },
+    "search_stars": {
+      "file": "stars.parquet",
+      "sha256": "5c9734368c9196c22a7fc326608b97602c61688d8976e3a637d0aa49e250bdaf"
+    },
+    "targets": {
+      "file": "targets.parquet",
+      "sha256": "04029fd9f9172976d43bf9669938072560a92c900bb1d2f29d06fed27f333dbb"
+    },
+    "threshold": {
+      "file": "threshold.json",
+      "sha256": "202ab2ebb7d85c6f8f5ec8455561111440c8e03e4a3dda911819e6c045894c62"
+    }
+  },
+  "production": true,
+  "python": "3.12.14",
+  "run_id": "20261217T141113Z-triage-f7befff-2793",
+  "search_run": "20261216T195600Z-search-f7befff-c0d5",
+  "stage": "triage",
+  "started_at": "2026-12-17T14:11:13.844261+00:00",
+  "summary": {
+    "known_to_spoc": 456,
+    "leo_flux": {
+      "fail": 2692,
+      "inconclusive": 3,
+      "pass": 57
+    },
+    "leo_unknown": {
+      "asymmetric": 58,
+      "chi": 1,
+      "non_unique": 131,
+      "odd_even": 5,
+      "sinusoidal": 29,
+      "unphysical_duration": 25
+    },
+    "literature_incomplete": [],
+    "novelty": {
+      "fail": 300,
+      "inconclusive": 493,
+      "pass": 1959
+    },
+    "novelty_inconclusive": {
+      "known_to_spoc": 456,
+      "no_period_object": 9,
+      "stale_catalog_epoch": 28
+    },
+    "pixels": {
+      "fail": 7,
+      "inconclusive": 0,
+      "pass": 8
+    },
+    "pixels_ran": 15,
+    "sample_signals": 30849,
+    "shortlisted": 8,
+    "signals": 2752,
+    "threshold": 20.84998139892116,
+    "timing_suspect_signals": 1660
+  },
+  "threshold": {
+    "file": "threshold.json",
+    "run_id": "20261216T124631Z-threshold-f7befff-7e8f",
+    "value": 20.84998139892116
+  },
+  "uv_lock_sha256": "a76f6b19a0171535a5eb596f5dfa3b4a8b908c48c34c27f447b9b8cd1cf70824"
+}

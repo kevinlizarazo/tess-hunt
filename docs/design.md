@@ -304,9 +304,9 @@ from a run directory and writes its own.
   missing stellar value, makes the outcome inconclusive ([0012](decisions/0012-leo-vetter-configuration.md)).
   From M6, slice A's triage reads [`criteria/triage-v2.toml`](../criteria/triage-v2.toml): triage-v1 with the width
   held out of that re-detrend's trend at 1.0 transit durations instead of 2.0, which the maintainer accepted on
-  2026-12-16 on injections and controls only. Slice A's runs under it follow the steps
-  [0046](decisions/0046-leo-vetter-held-out-width.md) sets out, and any slice A signal it adds goes to M7 with slice
-  B's shortlist.
+  2026-12-16 on injections and controls only. Its threshold is SDE 20.85, so slice A's production search ran again
+  at it before triage-v2's run; the signals that run adds go to M7 with slice B's shortlist
+  ([0046](decisions/0046-leo-vetter-held-out-width.md)).
 - **Pixels:** for signals that pass novelty and the flux tests, LEO-Vetter's pixel vetting: transit-diffImage
   difference-image centroids on the latest five sectors with data. The published rule makes a signal a false positive
   when the best-quality sector's offset exceeds 15". TESS pixels are 21". NaN, no usable sector or an exception is
@@ -974,7 +974,14 @@ transits in three or more seasons can pass vet-v3's bar as it stands (section 8,
   ([0046](decisions/0046-leo-vetter-held-out-width.md), [the look](../results/benchmarks/leo-look-2026-12-16.md)):
   odd_even and secondary fail injected planets on transits cut by gaps, on the search's period error and on the star's
   red noise, not on the planet. The maintainer accepted `criteria/triage-v2.toml`, the held-out width at 1.0, on
-  2026-12-16.
+  2026-12-16. Under it the threshold on M2's null rose to SDE 20.85
+  ([threshold.json](../results/benchmarks/20261216T124631Z-threshold-f7befff-7e8f/threshold.json)), so slice A's
+  production search ran again at 20.85 with every required control found
+  ([controls.csv](../results/benchmarks/20261216T195600Z-search-f7befff-c0d5/controls.csv)), and triage under
+  triage-v2 ([summary.md](../results/triage/20261217T141113Z-triage-f7befff-2793/summary.md)) shortlisted 8 signals.
+  It adds 469810663-1 to the shortlist and 293099715-1 and 381840503-2 to the second list; it drops 296819076-1
+  (under 20.85, held in M3), 410399327-1 (odd_even, killed in M3) and the second list's 337885456-1. M2's triage run
+  stays the one M3 vetted from.
 
 The lead, TIC 410399327's dips at 69.878 d, wasn't used to choose any value. The production search found it
 unprompted at that period, as the star's first group, from four of its dips (S13, S67, S93 and S104), but below the
@@ -1004,10 +1011,11 @@ Done when:
   the M7 design handoff is written.
 
 **M7: Vetting slice B's shortlist.** Designed once the shortlist exists, as M3 was designed after M2's: vetting
-342784073-b1, and any slice A signal triage-v2 adds ([0046](decisions/0046-leo-vetter-held-out-width.md)), under
-vet-v3's "passed" bar as it stands ([0044](decisions/0044-slice-b-three-transits.md)). Its design reads the
-long-period controls' vets above and 410399327's free check on 2027-02-25; the two-transit lists' pairs stay
-unvetted (0044). The spring re-vets take the machine first from February 2027.
+342784073-b1, and the slice A signals triage-v2 adds, 469810663-1 on the shortlist and 293099715-1 and 381840503-2 on
+the second list ([0046](decisions/0046-leo-vetter-held-out-width.md)), under vet-v3's "passed" bar as it stands
+([0044](decisions/0044-slice-b-three-transits.md)). Its design reads the long-period controls' vets above and
+410399327's free check on 2027-02-25; the two-transit lists' pairs stay unvetted (0044). The spring re-vets take the
+machine first from February 2027.
 
 ## 8. Risks and open questions
 

@@ -126,8 +126,42 @@ secondary fails 18.
 
 Yes, on 2026-12-16: the held-out width at 1.0 in
 [`criteria/triage-v2.toml`](../../criteria/triage-v2.toml), triage-v1 with that one value changed. No `[leo]`
-change, and `rubble` stays 0.75. The threshold run on M2's null under triage-v2 and what follows from it, per
-point 4 above, are recorded here when they run.
+change, and `rubble` stays 0.75. What followed, per point 4 above, is below.
+
+## What followed (2026-12-16 and 2026-12-17)
+
+- **The threshold rose.** On M2's null under triage-v2 it is SDE 20.85, against 20.24 under triage-v1, from the same
+  null, exclusions and search code
+  ([threshold.json](../../results/benchmarks/20261216T124631Z-threshold-f7befff-7e8f/threshold.json)).
+- **Slice A's production search ran again** with its controls at 20.85
+  ([provenance.json](../../results/benchmarks/20261216T195600Z-search-f7befff-c0d5/provenance.json)). Every required
+  control was found at M2's SDE and rank, and the same three that aren't required were missed
+  ([controls.csv](../../results/benchmarks/20261216T195600Z-search-f7befff-c0d5/controls.csv)). It gives 30,849
+  signals against M2's 31,050, since a star's search stops at the first peak under the threshold.
+- **Triage under triage-v2**
+  ([summary.md](../../results/triage/20261217T141113Z-triage-f7befff-2793/summary.md)) judged the 2,752 signals at
+  or above 20.85. Each is one of the 2,993 M2's triage judged
+  ([summary.md](../../results/triage/20261015T155441Z-triage-7b12e25-3f57/summary.md)), at the same period; of the
+  other 241, 237 are under 20.85 and 4 are on stars whose search stopped at an earlier signal under it. Novelty's
+  outcome is the same for all 2,752. LEO-Vetter's flux tests changed on 9: 6 pass that didn't (5 failed, 1 wasn't
+  judged) and 3 fail that passed.
+- **The shortlist** holds 8 signals, against M2's 9.
+  - Added: 469810663-1 (12.691 d, SDE 23.57), whose flux tests M2's triage left unjudged (asymmetric). It passes
+    novelty, the flux tests and pixels, and goes to M7.
+  - Gone: 296819076-1, at SDE 20.72, under the new threshold; M3 held it
+    ([its call](../../results/vetting/296819076-1/call.toml)). And 410399327-1, which odd_even now fails; M3 killed
+    it because its odd transits are missing at the search's period
+    ([its call](../../results/vetting/410399327-1/call.toml)). Neither M3 record changes.
+- **The second list** (novelty matched only to SPOC TCE or ExoMiner rows, a flux-test pass and a normal RUWE,
+  [0033](0033-second-list-decisions.md)) holds 11 rows, against M2's 10
+  ([known_to_spoc.csv](../../results/triage/20261217T141113Z-triage-f7befff-2793/known_to_spoc.csv)). Added:
+  293099715-1 and 381840503-2, which go to M7. Gone: 337885456-1, which secondary now fails; M3 noted it without
+  promoting it, its dip on TIC 337885477.
+- **The other changes** put no signal on either list. 190271688-1 passes the flux tests, but novelty is
+  inconclusive on a stale catalog epoch; 449793302-2 and 455928993-1 pass them and fail pixels (61.6" and 72.8");
+  177077475-1, which novelty fails, now fails secondary.
+
+M2's triage run stays the one M3 vetted from, and nothing it published changes.
 
 ## Limitations
 
@@ -146,7 +180,8 @@ point 4 above, are recorded here when they run.
 - **`rubble` 0.5's effect** is recomputed from each transit's flags and depth sums, not judged by LEO-Vetter; the
   recount at 0.75 gives LEO-Vetter's own `new_N_transit`, `new_MES` and verdict for every judgement, which the look
   checks before it writes.
-- **The threshold** under triage-v2 is unknown until the threshold run.
+- **The threshold** under triage-v2 rose to 20.85, so triage-v2's run judges none of slice A's signals from 20.24 to
+  20.85; the change was chosen before that was known, on injections and controls only.
 
 ## Evidence
 
