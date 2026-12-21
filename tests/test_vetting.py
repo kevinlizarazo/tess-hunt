@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from synthetic import make_transit_lc, with_products, write_catalog_snapshot
 
-from tess_hunt import gaia, neighbours, plots, predict, vet, vetting
+from tess_hunt import dossier, gaia, neighbours, plots, predict, vet, vetting
 from tess_hunt.catalogs import KNOWN_COLUMNS
 from tess_hunt.cli import main
 from tess_hunt.config import load_criteria
@@ -773,5 +773,27 @@ def test_a_plot_that_raises_is_named_and_the_vet_stands(tmp_path, monkeypatch, c
     }
     assert (
         "TOI-9.01: phase.png not drawn, raised RuntimeError: plotting failed"
+        in capsys.readouterr().out
+    )
+
+
+def test_m3_publish_with_the_same_runs_leaves_the_dossier_alone(tmp_path, monkeypatch, capsys):
+    # test_dossier imports this module, so its publishing fixtures are imported here.
+    import test_dossier as td
+
+    runs, repo = td.published_m3(tmp_path, monkeypatch)
+    root = repo / "results" / "vetting"
+    before = td.published(repo)
+    # A publish stopped before the README, and a dossier renderer that changed since the record was published.
+    (root / "README.md").unlink()
+    render = dossier.render
+    monkeypatch.setattr(dossier, "render", lambda record: render(record) + "rendered again\n")
+    capsys.readouterr()
+    assert main(td.publish_argv(runs, "run", "triceratops", "literature", "suspect", "titles")) == 0
+    assert td.published(repo) == before
+    assert sha256_file(root / td.NAME / "dossier.md") == before[f"{td.NAME}/dossier.md"]
+    assert (root / "README.md").read_text() == dossier.readme(root)
+    assert (
+        f"results/vetting/{td.NAME} was already published from these runs; README.md rendered again"
         in capsys.readouterr().out
     )

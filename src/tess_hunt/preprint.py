@@ -22,7 +22,7 @@ from string import Template
 import numpy as np
 import pandas as pd
 
-from tess_hunt import calls, prereg, vet, vetting
+from tess_hunt import calls, plots, prereg, vet, vetting
 from tess_hunt.checks.families import good_timestamps, split
 from tess_hunt.checks.physical import R_EARTH_PER_R_SUN
 from tess_hunt.claims import CLAIMS, load_claims
@@ -49,24 +49,33 @@ AUTHOR = "results/preprints/author.toml"
 AUTHOR_KEYS = ("given_names", "family_names", "affiliation", "repository")
 AUTHOR_OPTIONAL = ("orcid", "email")
 DOIS = "results/predictions/dois.toml"
+# The TESS DDT office's answers, one `approval.toml` in each proposal's directory, which is named by its signal.
+DDT = "results/ddt"
+# The cadences an approval may name: as the paper says them, and the exposure in seconds of the light-curve product
+# they give. Fetch keeps no SPOC product under 100 s (mast.py), so a 20-s program's data never reach a light curve, and
+# an approval at any cadence not here is refused.
+CADENCES = {"2-min": ("2-minute", 120.0)}
 SECTORS = "benchmarks/tess_sectors.csv"
 # The injection-recovery run's recovered fraction by expected SNR, which the paper points to.
 COMPLETENESS = "completeness_snr.csv"
 EXOFOP_STAR = "https://exofop.ipac.caltech.edu/tess/target.php?id={}"
-# The record's plots the paper shows. Its centroid plots draw Gaia DR3 stars, so they stay in the dataset under Gaia's
-# terms and the paper is CC BY 4.0 whole.
+# The record's plots the paper shows, the fold drawn again with the fit's model curve (`figures`). Its centroid plots
+# draw Gaia DR3 stars, so they stay in the dataset under Gaia's terms and the paper is CC BY 4.0 whole.
 FIGURES = ("transits.png", "folds.png", "odd_even.png", "phase.png")
 # The paper's own captions for them, as plots.py draws them: the dossier's assume a reader inside the project. Each
-# opens with a phrase and no article (AAS).
+# opens with a phrase and no article (AAS). The fold's caption names `pdcsap`, the fit family of vet-v3, whose file is
+# frozen; `_fit_family` refuses criteria with another.
 CAPTIONS = {
     "transits.png": "Each predicted transit in the light curve, one panel per transit, as relative flux against time "
     "from the predicted mid-transit time. Panel titles give the epoch (counted from <i>T</i><sub>0</sub>) and the "
     "sector. "
     "Grey points are individual cadences, and blue points are medians in bins one-eighth of the search's box duration "
     "(Section 4) wide. The shaded band spans the box duration. Panels with few points lie at the edge of a data gap",
-    "folds.png": "Light curve folded on the ephemeris, one panel per season and light-curve family. Panel titles give "
-    "the family (`pdcsap` for PDCSAP flux from SPOC or TESS-SPOC, `qlp` for QLP flux), the season (counted from 0) and "
-    "its sectors. Points and band are as in Figure 1",
+    "folds.png": "Light curve folded on the period and mid-transit time of Table 1, one panel per season and "
+    "light-curve family. Panel titles give the family (`pdcsap` for PDCSAP flux from SPOC or TESS-SPOC, `qlp` for QLP "
+    "flux), the season (counted from 0) and its sectors. Points and band are as in Figure 1. In the `pdcsap` panels, "
+    "the family the density-prior fit read, the red curve is the transit model with the fit's median parameters, "
+    "averaged over the exposure time of most of the panel's cadences",
     "odd_even.png": "Odd-numbered (left) and even-numbered (right) transits, folded separately. Points and band are "
     "as in Figure 1. The red line marks the median flux in the transit core (the central half of the search's box "
     "duration, Section 4), taken separately for the odd and the even transits",
@@ -77,6 +86,8 @@ CAPTIONS = {
     "ModShift finds at any phase, labelled with its phase and significance",
 }
 PACKAGE = ["preprint.md", "preprint.pdf", "manifest.json", "provenance.json", *FIGURES]
+# Points on each model curve the fold draws, enough that ingress and egress print as curves.
+MODEL_POINTS = 1001
 # The density-prior posterior the run reproduces, in the dataset: Table 1's depth, duration and radius come from its
 # samples.
 POSTERIOR = "posterior-prior.npz"
@@ -935,15 +946,21 @@ def _same_fit(made: dict, recorded: dict) -> None:
             )
 
 
+def _transit_flux(time, exposure_days, t0, period, rp_rs, b, log_rho, q1, q2) -> np.ndarray:
+    """The fit's transit model at `time` for one set of its parameters, in `fit.NAMES` order, as fit_transit computes
+    it."""
+    # Kipping's q1 and q2 as fit_transit turns them into quadratic coefficients.
+    u1, u2 = 2.0 * np.sqrt(q1) * q2, np.sqrt(q1) * (1.0 - 2.0 * q2)
+    a_rs = a_rs_from_density(10.0**log_rho, period)
+    return light_curve(time, exposure_days, t0, period, rp_rs, a_rs, b, u1, u2)
+
+
 def _depths(samples: np.ndarray) -> np.ndarray:
     """Each sample's transit depth at mid-transit: the transit model's, with the sample's limb darkening and no
     exposure smearing, which belongs to a cadence and not to the transit."""
     out = np.empty(len(samples))
-    for i, (t0, period, rp_rs, b, log_rho, q1, q2) in enumerate(samples):
-        # Kipping's q1 and q2 as fit_transit turns them into quadratic coefficients.
-        u1, u2 = 2.0 * np.sqrt(q1) * q2, np.sqrt(q1) * (1.0 - 2.0 * q2)
-        a_rs = a_rs_from_density(10.0**log_rho, period)
-        out[i] = 1.0 - light_curve([t0], [0.0], t0, period, rp_rs, a_rs, b, u1, u2)[0]
+    for i, sample in enumerate(samples):
+        out[i] = 1.0 - _transit_flux([sample[0]], [0.0], *sample)[0]
     return out
 
 
@@ -960,6 +977,17 @@ def _known(value) -> bool:
     return value is not None and math.isfinite(value) and value > 0
 
 
+def _record_criteria(record: Path, checks: dict) -> tuple[dict, dict]:
+    """The search and vetting criteria the record's vetting run read, each checked against the sha256 it recorded."""
+    made = json.loads((record / "provenance-checks.json").read_text())
+    version = checks["criteria_version"]
+    (search,) = {Path(c["file"]).stem for c in made["criteria"]} - {version}
+    return (
+        _criteria(record, "provenance-checks.json", search).values,
+        _criteria(record, "provenance-checks.json", version).values,
+    )
+
+
 def reproduce(record: Path) -> dict[str, np.ndarray] | None:
     """The record's density-prior fit, reproduced by vet's own fit from the light curve its vetting run read, the
     criteria that run recorded and their seed, with each sample's depth at mid-transit, full duration and radius; None
@@ -967,11 +995,7 @@ def reproduce(record: Path) -> dict[str, np.ndarray] | None:
     checks = json.loads((record / "checks.json").read_text())
     if checks["fit_prior"] is None:
         return None
-    made = json.loads((record / "provenance-checks.json").read_text())
-    version = checks["criteria_version"]
-    (search,) = {Path(c["file"]).stem for c in made["criteria"]} - {version}
-    crit_search = _criteria(record, "provenance-checks.json", search).values
-    crit_vet = _criteria(record, "provenance-checks.json", version).values
+    crit_search, crit_vet = _record_criteria(record, checks)
     eph = Ephemeris(**checks["ephemeris"])
     lc = LightCurve.load(_light_curve(record)[1])
     # vet.prepare's light curve, rebuilt from the record: the catalogues its masks came from are no part of it, so the
@@ -2051,8 +2075,9 @@ def _prereg(record: Path, repo: Path, call: dict, version: str) -> dict:
     """The preregistered test of a later season (decision 0040): when it was deposited, its result and what the result
     shows, and the Summary's sentence on it. Without one, the paper says once that it makes no blind prediction, and
     names no preregistered test in Section 1 or Section 7's heading. A judged result without its depth or error leaves
-    the paper's placeholder unfilled, so it raises. Refuses, before any run directory, a deposit Zenodo published on or
-    after the day TESS began observing the first sector it predicts, since the paper says the prediction came first."""
+    the paper's placeholder unfilled, so it raises; a null cadence count, significance or expected significance raises
+    naming the field. Refuses, before any run directory, a deposit Zenodo published on or after the day TESS began
+    observing the first sector it predicts, since the paper says the prediction came first."""
     path = record / "prereg.json"
     if not path.is_file():
         return {
@@ -2100,10 +2125,13 @@ def _prereg(record: Path, repo: Path, call: dict, version: str) -> dict:
                 "conclusion_prereg": CONCLUSION_RESULT[result],
             }
         verb = "replicate the signal" if p["result"] == "replicated" else "miss the prediction"
+        n = _needed(_number(p["n"], "d"), "prereg.json n")
+        sigma = _needed(_number(p["sigma"], ".2f"), "prereg.json sigma")
+        expected = _needed(_number(p["expected_snr"], ".2f"), "prereg.json expected_snr")
         said = (
-            f"As of {_date(as_of)}, the new sectors {verb}. The {p['n']} cadences in the cores of the predicted "
-            f"transits give a depth of {depth} ± {err} ppm, a significance of {p['sigma']:.2f}σ against the "
-            f"{p['expected_snr']:.2f}σ the test expected."
+            f"As of {_date(as_of)}, the new sectors {verb}. The {n} cadences in the cores of the predicted "
+            f"transits give a depth of {depth} ± {err} ppm, a significance of {sigma}σ against the "
+            f"{expected}σ the test expected."
         )
         if "tension" in p:
             said += (
@@ -2230,6 +2258,70 @@ def _data(record: Path, checks: dict, made: dict) -> dict:
     }
 
 
+def ddt_programs(record: Path, repo: Path) -> list[dict]:
+    """The approved DDT programs under results/ddt/ for the record's star whose sectors the record's light curve
+    holds at the approved cadence: each approval's file, the star's TIC, the program number and cadence, and those
+    sectors. A sector the light curve holds only from full-frame images is not the program's data, whatever the
+    approval says. Any signal's proposal on the star counts, since the data are the star's. An approved one at a
+    cadence not in CADENCES is refused."""
+    checks = json.loads((record / "checks.json").read_text())
+    tic = int(checks["tic"])
+    found = []
+    for path in sorted((repo / DDT).glob("*/approval.toml")):
+        if int(path.parent.name.split("-")[0]) != tic:
+            continue
+        approval = tomllib.loads(path.read_text())
+        if approval["outcome"] != "approved":
+            continue
+        file = path.relative_to(repo)
+        if approval["cadence"] not in CADENCES:
+            raise SystemExit(
+                f"refused: {file} names cadence {approval['cadence']!r}, which no light curve tess-hunt fetches "
+                f"holds (only {', '.join(CADENCES)}), so the paper can't tell whether it uses the program's data"
+            )
+        seconds = CADENCES[approval["cadence"]][1]
+        sectors = sorted(
+            int(s)
+            for s, source in checks["sources"].items()
+            if int(s) in approval["sectors"] and source["cadence_s"] == seconds
+        )
+        if sectors:
+            found.append(
+                {
+                    "file": str(file),
+                    "tic": tic,
+                    "program": approval["program"],
+                    "cadence": approval["cadence"],
+                    "sectors": sectors,
+                }
+            )
+    return found
+
+
+def _ddt_credit(programs: list[dict]) -> str:
+    """The acknowledgement the DDT office asks of a paper that uses a program's data, for each program."""
+    return " ".join(
+        "We acknowledge the TESS mission and its Director's Discretionary Targets (DDT) program, through which TESS "
+        f"observed TIC {p['tic']} at {CADENCES[p['cadence']][0]} cadence in {prereg._sector_runs(p['sectors'])} "
+        f"(program {p['program']})."
+        for p in programs
+    )
+
+
+def _ddt(record: Path, repo: Path) -> dict:
+    """The DDT acknowledgement, empty when the light curve holds no approved DDT sector. The office asks for the
+    program by its number, so a record holding a sector of an approval that gives none yet is refused."""
+    programs = ddt_programs(record, repo)
+    for p in programs:
+        if not p["program"].strip():
+            raise SystemExit(
+                f"refused: {p['file']} gives no program number, and the light curve holds "
+                f"{prereg._sector_runs(p['sectors'])} of it; the paper acknowledges the program by its number"
+            )
+    credit = _ddt_credit(programs)
+    return {"ddt_credit": f" {credit}" if credit else ""}
+
+
 def _runs(record: Path, repo: Path, found: dict) -> str:
     """Table 3: the runs the paper reads, each by its run id and where its files are published."""
     signal = vetting._signal_dir(record).name
@@ -2279,6 +2371,9 @@ def _figures(record: Path) -> dict:
     none when the record lacks one, so their placeholders raise."""
     if any(not (record / "plots" / name).is_file() for name in FIGURES):
         return {}
+    # Also checked here, as the text is rendered, so `preprint run` refuses before its run directory exists; `fold`
+    # draws the figure after.
+    _fit_family(_record_criteria(record, json.loads((record / "checks.json").read_text()))[1])
     return {
         f"figure_{Path(name).stem}": (
             f'<figure>\n<img src="{name}" alt="Figure {i}">\n<figcaption><b>Figure {i}.</b> '
@@ -2287,6 +2382,57 @@ def _figures(record: Path) -> dict:
         )
         for i, name in enumerate(FIGURES, 1)
     }
+
+
+def _model_curve(
+    median: dict, exposure_days: float, half_hours: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """The transit model of the fit's median parameters against hours from its mid-transit, across ±`half_hours`,
+    integrated over `exposure_days` as the fit integrates each cadence."""
+    hours = np.linspace(-half_hours, half_hours, MODEL_POINTS)
+    time = median["t0"] + hours / 24.0
+    flux = _transit_flux(time, np.full(MODEL_POINTS, exposure_days), *(median[n] for n in NAMES))
+    return hours, flux
+
+
+def _fit_family(crit_vet: dict) -> None:
+    """Refuses vetting criteria whose fit reads another family than `pdcsap`, which Figure 2's caption names."""
+    fit = crit_vet["families"]["fit"]
+    if fit != "pdcsap":
+        raise SystemExit(
+            f"refused: the vetting criteria's [families] fit is {fit!r}, but Figure 2's caption names the pdcsap "
+            "family as the one the fit read"
+        )
+
+
+def fold(record: Path, posterior: dict, out: Path) -> Path:
+    """Figure 2: the light curve the record's plots drew, folded on the density-prior fit's median period and
+    mid-transit time (Table 1's), with the transit model of the fit's median parameters over each panel of the family
+    the fit read. The search's box duration sets the window and the band, as in the record's plots."""
+    checks = json.loads((record / "checks.json").read_text())
+    crit_search, crit_vet = _record_criteria(record, checks)
+    _fit_family(crit_vet)
+    lc = LightCurve.load(_light_curve(record)[1])
+    # As vetting drew the record's plots: without the sectors vet dropped, detrended around the rows it masked.
+    seen = lc.select(~np.isin(lc.sector, checks["dropped_suspect"]))
+    flat = detrend(seen, crit_search["detrend"], [Ephemeris(**m) for m in checks["masked"]])
+    median = dict(zip(NAMES, np.median(posterior["samples"], axis=0), strict=True))
+    box = checks["ephemeris"]
+    # The search's ephemeris can sit tens of minutes off the fit's over the data, which would shift the curve off the
+    # points it was fitted to.
+    eph = Ephemeris(median["period"], median["t0"], box["duration"], box["depth"])
+    half = plots.HALF_WINDOW_DURATIONS * eph.duration * 24.0
+    model = {float(e): _model_curve(median, e, half) for e in np.unique(flat.exposure_days())}
+    gap = crit_vet["holdout"]["season_gap_days"]
+    return plots.folds(flat, eph, crit_vet["families"], out, gap, model=model)
+
+
+def figures(record: Path, posterior: dict, out: Path) -> None:
+    """The paper's figures in `out`: the record's plots, and its fold drawn again with the fit's model curve."""
+    for name in FIGURES:
+        if name != "folds.png":
+            shutil.copyfile(record / "plots" / name, out / name)
+    fold(record, posterior, out / "folds.png")
 
 
 def _author(author: dict, version: dt.date) -> dict:
@@ -2313,9 +2459,10 @@ def values(
     posterior: dict | None = None,
 ) -> dict[str, str]:
     """Every placeholder of the template, read by key from the record, its runs' provenance, the published runs they
-    name, results/claims.toml, results/predictions/dois.toml, benchmarks/tess_sectors.csv, `author` and the record's
-    reproduced `posterior` (reproduced here when not given), formatted as the dossier formats them, with `version` as
-    the paper's date (today by default). A value they don't hold is left out, so its placeholder raises."""
+    name, results/claims.toml, results/predictions/dois.toml, results/ddt/'s approvals, benchmarks/tess_sectors.csv,
+    `author` and the record's reproduced `posterior` (reproduced here when not given), formatted as the dossier formats
+    them, with `version` as the paper's date (today by default). A value they don't hold is left out, so its
+    placeholder raises."""
     version = version or dt.datetime.now(dt.UTC).date()
     posterior = posterior or reproduce(record)
     checks = json.loads((record / "checks.json").read_text())
@@ -2331,6 +2478,7 @@ def values(
         | found
         | _public(record, repo, checks, literature)
         | _data(record, checks, made)
+        | _ddt(record, repo)
         | _author(author, version)
         | _prereg(record, repo, call, checks["criteria_version"])
         | _figures(record)
@@ -2420,9 +2568,13 @@ def cmd_run(args) -> int:
     read = [("template", TEMPLATE), ("author", AUTHOR), ("claims", CLAIMS)]
     for name, path in read + ([("dois", DOIS)] if doi else []):
         run.record_input(name, repo / path)
+    programs = ddt_programs(record, repo)
+    # The Zenodo form gives the same acknowledgement from this record.
+    run.record("ddt", programs)
+    for p in programs:
+        run.record_input(f"ddt_{Path(p['file']).parent.name}", repo / p["file"])
     (run.path / "preprint.md").write_text(text)
-    for name in FIGURES:
-        shutil.copyfile(record / "plots" / name, run.path / name)
+    figures(record, posterior, run.path)
     for name, path in files.items():
         target = run.path / "dataset" / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -2513,8 +2665,8 @@ def deposit_form(run: Path) -> str:
             f'- {made["predictions_doi"]} (DOI), "References": the preregistered predictions whose test it reports',
         )
     # Each section's first paragraph: the Abstract without its keywords, which Zenodo takes in a field of its own, and
-    # the Use of LLMs without the Facilities and Software lines below it. Zenodo shows Markdown's backticks as typed,
-    # so file names are plain.
+    # the Use of LLMs. Zenodo shows Markdown's backticks as typed, so file names are plain. The DDT acknowledgement,
+    # when the paper gives one, closes it.
     description = [
         _plain(_section(text, "Abstract").split("\n\n")[0]),
         "The deposit holds the paper (preprint.pdf, made from preprint.md), its figures and its dataset. The "
@@ -2527,6 +2679,8 @@ def deposit_form(run: Path) -> str:
         "ExoFOP listings the paper names.",
         _section(text, "Use of LLMs").split("\n\n")[0],
     ]
+    if made["ddt"]:
+        description.append(_ddt_credit(made["ddt"]))
     return ZENODO.substitute(
         run_id=made["run_id"],
         title=text.split("\n", 1)[0].removeprefix("# "),

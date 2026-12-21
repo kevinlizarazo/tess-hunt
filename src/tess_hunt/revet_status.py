@@ -2,6 +2,7 @@
 predicts, which file fetch tries first, and whether the package's test could use it (decision 0041, runbook step 0).
 It fetches no light curve, records no run and writes nothing: the re-vet that follows records what it read."""
 
+import datetime as dt
 import json
 from pathlib import Path
 
@@ -136,6 +137,14 @@ def _latest(root: Path) -> str:
     return max(dois, key=lambda run_id: (dois[run_id]["published"], run_id))
 
 
+def _run_id(root: Path, package: str) -> str:
+    """The run id `--package` names, given as the run id or as the package's directory under `root`."""
+    path = Path(package)
+    if path.parent != Path(".") and path.parent.resolve() != root.resolve():
+        raise SystemExit(f"{package} is not under this checkout's results/predictions/")
+    return path.name
+
+
 def _listed(row: dict) -> str:
     if row["listed"] is None:
         return UNANSWERED
@@ -147,9 +156,9 @@ def _listed(row: dict) -> str:
     return ", ".join(files) or "nothing"
 
 
-def cmd_status(args) -> int:
+def cmd_status(args, today: dt.date | None = None) -> int:
     root = repo_root() / "results" / "predictions"
-    run_id = args.package or _latest(root)
+    run_id = _run_id(root, args.package) if args.package else _latest(root)
     package = root / run_id
     if not (package / "references.json").is_file():
         raise SystemExit(f"no predictions package {run_id} under results/predictions/")
@@ -163,6 +172,14 @@ def cmd_status(args) -> int:
     products = mast.discover(tics, failed=failed)
     rows = sector_rows(signals, products, rules, failed)
     print(f"package {run_id}\n")
+    # prereg dates a fetch by its run's start, a UTC date, so today is one too.
+    today = today or dt.datetime.now(dt.UTC).date()
+    if today >= prereg.JUDGED_BY:
+        print(
+            f"Today, {today}, is on or after the judging date {prereg.JUDGED_BY} (decision 0040): "
+            "a light curve fetched now can complete no season; only one fetched before that date "
+            "can.\n"
+        )
     table = [
         [
             r["signal"],
@@ -203,7 +220,8 @@ def add_parser(modes) -> None:
     )
     s.add_argument(
         "--package",
-        help="a package's run id under results/predictions/; by default the one dois.toml lists as published last",
+        help="a package under results/predictions/, by its run id or its directory; by default the one dois.toml "
+        "lists as published last",
     )
     s.add_argument("--criteria", type=Path, default=Path("criteria/search-v2.toml"))
     s.set_defaults(func=cmd_status)

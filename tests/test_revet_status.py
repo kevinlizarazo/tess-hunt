@@ -1,5 +1,7 @@
+import datetime as dt
 import json
 import re
+from argparse import Namespace
 from functools import partial
 from pathlib import Path
 
@@ -262,6 +264,49 @@ def test_of_two_deposited_on_one_day_the_later_made_is_the_default(tmp_path, mon
     observe(monkeypatch, listing())
     assert status() == 0
     assert capsys.readouterr().out.startswith(f"package {later}\n")
+
+
+def test_revet_status_package_takes_a_run_id_or_a_path(tmp_path, monkeypatch, capsys):
+    repo = in_repo(tmp_path, monkeypatch)
+    signals = {"241522065-1": signal([112], TWO_MIN)}
+    deposit(repo, PACKAGE, signals, published="2026-10-28")
+    observe(monkeypatch, listing(product(TIC, 112, "SPOC")))
+    monkeypatch.chdir(repo)
+    assert status("--package", PACKAGE) == 0
+    by_id = capsys.readouterr().out
+    assert by_id.startswith(f"package {PACKAGE}\n")
+    for given in (
+        f"results/predictions/{PACKAGE}",
+        f"results/predictions/{PACKAGE}/",
+        str(repo / "results" / "predictions" / PACKAGE),
+    ):
+        assert status("--package", given) == 0
+        assert capsys.readouterr().out == by_id
+    # Another checkout's package of the same name is not this checkout's.
+    other = tmp_path / "other"
+    deposit(other, PACKAGE, signals)
+    with pytest.raises(SystemExit, match="is not under this checkout's results/predictions/"):
+        status("--package", str(other / "results" / "predictions" / PACKAGE))
+
+
+@pytest.mark.parametrize(
+    ("today", "late"),
+    [("2027-12-30", False), ("2027-12-31", True), ("2028-01-02", True)],
+)
+def test_revet_status_says_a_late_fetch_completes_no_season(
+    tmp_path, monkeypatch, capsys, today, late
+):
+    repo = in_repo(tmp_path, monkeypatch)
+    deposit(repo, PACKAGE, {"241522065-1": signal([112], TWO_MIN)}, published="2026-10-28")
+    observe(monkeypatch, listing(product(TIC, 112, "SPOC")))
+    args = Namespace(package=PACKAGE, criteria=SEARCH)
+    assert revet_status.cmd_status(args, today=dt.date.fromisoformat(today)) == 0
+    out = capsys.readouterr().out
+    said = (
+        f"Today, {today}, is on or after the judging date 2027-12-31 (decision 0040): "
+        "a light curve fetched now can complete no season; only one fetched before that date can."
+    )
+    assert (said in out) is late
 
 
 def test_a_signal_the_package_predicts_no_transit_of_is_refused(tmp_path):

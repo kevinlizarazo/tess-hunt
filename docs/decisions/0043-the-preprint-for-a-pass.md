@@ -12,7 +12,8 @@
   a preregistered result whose deposit came on or after the start of the first sector it predicts. Amended twice on
   2026-11-05 (below): the maintainer asked for the paper to follow journal conventions, then for the depth and the
   duration with errors from the reproduced density-prior posterior. Amended again on 2026-11-09 (below), on the
-  maintainer's decisions on the milestone review's findings.
+  maintainer's decisions on the milestone review's findings, and on 2026-11-15 (below): the model named and the DDT
+  program acknowledged on the TESS DDT office's request, and the fold's model curve from the M6 design (2026-11-12).
 
 ## Context
 
@@ -299,6 +300,50 @@ above differ, this amendment holds.
   paper is rendered, naming the field, as a placeholder with no value does. The paper prints no "missing".
 - **The Zenodo description** names files in plain text, since Zenodo shows Markdown's backticks as typed.
 
+## Amendment (2026-11-15): the model named, the DDT program acknowledged, and the fold's model curve
+
+On 2026-11-15 the TESS DDT office approved 2-min data for TIC 241522065 in Sectors 112 to 114 and asked papers that
+use the data to acknowledge the TESS mission and its DDT program, and the specific use of AI in the proposal and the
+data analysis, with the version number and the vendor's name. The maintainer decided the paper's wording the same
+day. The fold's model curve, from the M6 design (2026-11-12, section 4.10), changes the paper in the same build. Where
+this amendment and the text above differ, this amendment holds.
+
+- **The model named.** This replaces the Decision's "The paper and its Zenodo form name no model". The Use of LLMs
+  paragraph is, word for word (the maintainer, 2026-11-15): "tess-hunt's code, its TESS DDT proposal and this paper's
+  text were written with the assistance of Claude Opus 5.5, a large language model made by Anthropic, used through
+  Claude Code. The adversarial reviews this paper quotes were run with the same model." It applies to every paper,
+  since every paper's code and text were made the same way. No other text in the paper or its Zenodo form names a
+  model: the body still calls the review "LLM-assisted" and its refuters "separate LLM-assisted checks". The Zenodo
+  description carries the paragraph, as before.
+- **The approval.** `results/ddt/241522065-1/approval.toml` records the office's answer: the date it came, the
+  outcome, the cadence, the sectors, the two acknowledgements the office asked for, quoted, and the program number
+  MIT's DDT page lists, 105 (read 2026-11-16). The proposal and `facts.toml` beside it don't change.
+- **The DDT program.** A paper whose record's light curve holds a sector of an approved program in `results/ddt/`
+  for its star, at the approved cadence (120 s for 2-min), from any signal's proposal on the star, acknowledges the
+  TESS mission and that program by its number in the Acknowledgements, after the TESS credit, with the star, the
+  cadence and those sectors. The Zenodo description closes on the same sentence. `preprint run` refuses such a record
+  while the approval's number is empty, before any run directory exists, naming the `approval.toml`. A record whose
+  light curve holds no approved sector at that cadence gets no DDT sentence: a sector it holds only from full-frame
+  images is not the program's data, whatever the approval says. The run records each approval it acknowledges, with
+  its sha256, in its `provenance.json`, and the Zenodo form takes the sentence from there. Only an approved approval
+  is read further. One at a cadence other than 2-min, such as 20-s, is refused, naming the `approval.toml` and the
+  cadence: fetch keeps no SPOC product under 100 s, so its data could never be in the light curve, and the paper
+  couldn't tell whether it uses them.
+- **`ACKNOWLEDGEMENTS.md`** names the program for TIC 241522065 in Sectors 112 to 114 and what the office asks.
+- **The fold's model curve** (M6 design, section 4.10). This replaces the Decision's rule that the figures are the
+  record's plots, for the fold only. `preprint run` draws Figure 2 again from the light curve the record's plots drew
+  (without the sectors vet dropped, detrended around the rows it masked), folded on the density-prior fit's median
+  period and mid-transit time, Table 1's: the search's ephemeris can sit tens of minutes off the fit's over the data,
+  which would shift the curve off the points it was fitted to. The search's box duration still sets the window and
+  the band. Each panel of the fit's family (`pdcsap`) with data draws the batman light curve of the posterior's median
+  parameters, on a fine grid across the window, integrated over the exposure most of the panel's cadences share, from
+  `lightcurve.py`'s cadence for each sector. QLP's panels draw none: QLP's depths read shallower on crowded stars
+  ([0023](0023-product-families.md)), and the figure couldn't say why the curve missed them. The caption says which
+  panels carry the curve and what it is. It names `pdcsap`, vet-v3's fit family, so `preprint run` refuses
+  criteria whose fit reads another family, before its run directory exists. The other three figures stay the
+  record's, and the dossier's fold passes no model, so published records' plots and every future dossier's plots are
+  drawn as before.
+
 ## Limitations
 
 - The prose around the numbers is fixed text, and a test can't check that it claims no more than the record shows.
@@ -340,6 +385,15 @@ above differ, this amendment holds.
   `test_exofop_rows_set_aside_are_named_whatever_novelty_matched` (a stale-epoch TOI, and a user-uploaded row at the
   period under a TOI catalogued at another period),
   `test_a_listing_set_aside_with_no_period_is_named_so`, `test_a_repository_claim_says_what_its_date_rests_on`,
-  `test_a_paper_without_a_preregistered_test_claims_none` and `test_a_value_the_record_lacks_raises_naming_it`.
+  `test_a_paper_without_a_preregistered_test_claims_none` and `test_a_value_the_record_lacks_raises_naming_it`, and
+  from the 2026-11-15 amendment `test_the_paper_names_the_model_in_its_use_of_llms_paragraph` (the paper and its
+  Zenodo form), `test_a_record_with_ddt_sectors_acknowledges_the_program` (another star's approval and a declined one
+  left out), `test_preprint_refuses_ddt_sectors_without_a_program_number`,
+  `test_a_record_without_ddt_sectors_has_no_ddt_line`,
+  `test_a_ddt_sector_held_only_from_full_frame_images_has_no_ddt_line` (at 200 s and at 1800 s),
+  `test_an_approval_at_a_cadence_no_light_curve_holds_is_refused` (a declined 20-s one passed over),
+  `test_preprint_folds_carry_the_fit_model` and `test_the_fold_refuses_criteria_that_fit_another_family`.
 - [tests/test_plots.py](../../tests/test_plots.py): `test_each_plot_is_drawn_for_print` (the 2026-11-05 amendment's
-  plot style), `test_the_phase_plot_cuts_a_noisy_light_curve_evenly`.
+  plot style), `test_the_phase_plot_cuts_a_noisy_light_curve_evenly`, and from the 2026-11-15 amendment
+  `test_folds_draws_the_model_when_given_one` and `test_folds_without_a_model_draw_what_they_drew` (the dossier's
+  call passes no model, and its figure holds the artists it held at 30bc756).

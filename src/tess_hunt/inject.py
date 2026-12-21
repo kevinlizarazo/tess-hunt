@@ -1,5 +1,6 @@
 """Planted transits for injection-recovery tests (spec section 5.4)."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -45,18 +46,26 @@ def draw(
     rp_range: tuple[float, float],
     min_transits: int,
     tries: int = 100,
+    log_period: bool = False,
+    on_data: Callable[[Ephemeris], int] | None = None,
 ) -> Injection | None:
-    """P uniform, Rp log-uniform, b uniform in [0, 1], epoch uniform in phase; redrawn until
-    min_transits transits fall on data. None if no draw manages it."""
+    """P uniform (log-uniform with log_period), Rp log-uniform, b uniform in [0, 1], epoch uniform in
+    phase; redrawn until min_transits transits fall on data, as `on_data` counts them
+    (transit_times_in_data by default). None if no draw manages it."""
     for _ in range(tries):
-        period = float(rng.uniform(*period_range))
+        if log_period:
+            period = float(np.exp(rng.uniform(np.log(period_range[0]), np.log(period_range[1]))))
+        else:
+            period = float(rng.uniform(*period_range))
         rp = float(np.exp(rng.uniform(np.log(rp_range[0]), np.log(rp_range[1]))))
         b = float(rng.uniform(0.0, 1.0))
         t0 = float(time.min() + rng.uniform(0.0, period))
         rp_rs = rp * R_EARTH_PER_R_SUN / rstar
         a_rs = semi_major_axis_rs(period, mstar, rstar)
         inj = Injection(period, t0, rp, b, rp_rs, a_rs, t14(period, a_rs, rp_rs, b))
-        if len(transit_times_in_data(time, inj.ephemeris())) >= min_transits:
+        eph = inj.ephemeris()
+        found = on_data(eph) if on_data else len(transit_times_in_data(time, eph))
+        if found >= min_transits:
             return inj
     return None
 

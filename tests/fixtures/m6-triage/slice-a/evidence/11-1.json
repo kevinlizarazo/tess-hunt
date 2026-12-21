@@ -1,0 +1,52 @@
+{
+  "leo_flux": {
+    "check": "leo_flux",
+    "evidence": {
+      "disposition": "PC"
+    },
+    "outcome": "pass",
+    "reason": "planet candidate"
+  },
+  "novelty": {
+    "check": "novelty",
+    "evidence": {
+      "catalog_rows": 6,
+      "category": "known_to_spoc",
+      "nearby_rows": 1,
+      "neighbour_arcmin": 2.5,
+      "tce_matches": [
+        {
+          "kind": "tce",
+          "name": "TCE s0098 x",
+          "period": 3.0,
+          "ratio": 1.0,
+          "source": "SPOC-TCE",
+          "tic": 11
+        }
+      ],
+      "tce_period_matches": []
+    },
+    "outcome": "inconclusive",
+    "reason": "matches only SPOC TCE or ExoMiner rows"
+  },
+  "pixels": {
+    "check": "pixels",
+    "evidence": {},
+    "outcome": "inconclusive",
+    "reason": "not run: novelty or the flux tests did not pass"
+  },
+  "signal": {
+    "control": false,
+    "depth": 0.001,
+    "depth_snr": 10.0,
+    "duration": 0.1,
+    "engine": "bls",
+    "n_transits": 5,
+    "period": 3.0,
+    "rank": 1,
+    "sde": 40.0,
+    "t0": 1326.0,
+    "tic": 11
+  },
+  "timing_suspect_transits": 8
+}

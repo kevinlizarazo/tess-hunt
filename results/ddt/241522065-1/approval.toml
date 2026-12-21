@@ -1,0 +1,15 @@
+# The TESS DDT office's answer to the DDT proposal for 241522065-1, from its email of 2026-11-15: approved, 2-min data
+# for TIC 241522065 in Sectors 112 to 114. `acknowledge` quotes what the email asks papers that use the data to
+# acknowledge. `program` is the program's number as MIT's DDT page (https://tess.mit.edu/science/ddt/) prints it, read
+# on 2026-11-16 in the row "Transiting planet candidate TIC 241522065". `preprint run` refuses a record whose light
+# curve holds one of these sectors at 2-min cadence while `program` is empty.
+received = 2026-11-15
+outcome = "approved"
+cadence = "2-min"
+sectors = [112, 113, 114]
+program = "105"
+acknowledge = [
+    "The TESS mission and its DDT program.",
+    """Your specific use of AI in developing your TESS proposal and data analysis, including the version number and \
+AI vendor's name.""",
+]

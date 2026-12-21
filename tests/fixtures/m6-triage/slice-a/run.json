@@ -1,0 +1,68 @@
+{
+  "files": [
+    "evidence",
+    "known_to_spoc.csv",
+    "literature",
+    "provenance.json",
+    "shortlist.csv",
+    "signals.csv",
+    "signals.parquet",
+    "summary.md"
+  ],
+  "input_names": [
+    "catalog_manifest",
+    "known",
+    "mask_ctoi.csv",
+    "mask_pscomppars.csv",
+    "mask_toi.csv",
+    "search_signals",
+    "search_stars",
+    "targets",
+    "threshold"
+  ],
+  "provenance_keys": [
+    "argv",
+    "criteria",
+    "ended_at",
+    "git",
+    "inputs",
+    "production",
+    "python",
+    "run_id",
+    "search_run",
+    "stage",
+    "started_at",
+    "summary",
+    "threshold",
+    "uv_lock_sha256"
+  ],
+  "summary": {
+    "known_to_spoc": 1,
+    "leo_flux": {
+      "fail": 0,
+      "inconclusive": 0,
+      "pass": 4
+    },
+    "leo_unknown": {},
+    "literature_incomplete": [],
+    "novelty": {
+      "fail": 1,
+      "inconclusive": 1,
+      "pass": 2
+    },
+    "novelty_inconclusive": {
+      "known_to_spoc": 1
+    },
+    "pixels": {
+      "fail": 0,
+      "inconclusive": 0,
+      "pass": 2
+    },
+    "pixels_ran": 2,
+    "sample_signals": 5,
+    "shortlisted": 2,
+    "signals": 4,
+    "threshold": 10.0,
+    "timing_suspect_signals": 4
+  }
+}

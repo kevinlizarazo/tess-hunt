@@ -5,9 +5,9 @@ this directory). The exceptions are Gaia data (credit: ESA/Gaia/DPAC): the `ruwe
 tables, the RUWE values the published controls quote, the Gaia DR3 values the pixel check's diagnosis, the
 neighbour-epoch measurements and the TIC-duplicate measurement quote or hold, the TIC-carried Gaia DR2 values the
 TIC-duplicate measurement holds (all under [Runs](#runs)), the Gaia DR3 parts of the vetting records and the Gaia DR2
-and DR3 values their reviews quote, listed under [Vetting](#vetting), and any such value a preprint quotes from a
-review or a call or gives in a note beside it ([Preprints](#preprints)). They stay under ESA's CC BY-NC 3.0 IGO terms
-(https://www.cosmos.esa.int/web/gaia-users/license), not CC BY 4.0.
+and DR3 values their reviews, calls and notes quote, listed under [Vetting](#vetting), and any such value a
+preprint quotes from a review or a call or gives in a note beside it ([Preprints](#preprints)). They stay under ESA's
+CC BY-NC 3.0 IGO terms (https://www.cosmos.esa.int/web/gaia-users/license), not CC BY 4.0.
 
 ExoFOP's rows in the vetting records' `literature.json` (TOIs, CTOIs, planet parameters, confirmed planets and imaging
 rows) and `claims.json` (the TOI and CTOI rows decision 0042 sorted), and the same rows where `dossier.md` shows them,
@@ -38,6 +38,14 @@ Published runs are never edited; a correction is a new run.
   planet; `summary.md` is the table.
 - `benchmark-inject`: injection-recovery. `injections.csv` has one row per injected planet and search engine; the
   `completeness_*.csv` tables and `completeness_*.png` maps bin the recovered fraction; `summary.md` collects them.
+  In a slice B run (engine `dips`, [decision 0045](../docs/decisions/0045-slice-b-calibrated-values.md)),
+  `injections.csv` adds how the search found each planet: `recovered_as` is `period`, `group_alias` (a longer period
+  of a group's dips at or above the threshold, its period, statistic and rank in `group_alias_period`,
+  `group_alias_sde` and `group_alias_rank`), `harmonic` or `missed`; and the star's search counts, `n_bins` (30-minute
+  bins searched), `n_dips`, `n_dropped` (dips the artefact rule dropped), `n_groups_tried`, `n_vetoed` (by the data
+  veto), `n_shorter` (dropped for a shorter period), `top_statistic` and `budget_exhausted` (more dips than
+  `max_dips`). `completeness_dips.csv` bins period from 40 to 300 d, so the injections at 300 d or longer are in
+  `injections.csv` and `completeness_snr.csv` only.
 - `benchmark-controls`: vet-v3's controls, the known planets and the negative controls, from a vetting run, the
   TRICERATOPS runs on it and triage's pixel check on the known planets. `controls.csv` has one row per control: each
   check's outcome, the neighbour table's count of possible hosts, the pixel check's outcome and offset (known planets
@@ -51,7 +59,8 @@ Published runs are never edited; a correction is a new run.
   run's row, the replay's outcome and the signal it judged, and each step's outcome. `by_snr.csv`, `by_period.csv` and
   `by_radius.csv` give per bin the search completeness, the shares each step passed and their product;
   `failed_tests.csv` counts the injections that failed, or left unjudged, each LEO-Vetter test; `outcomes.csv` counts
-  each step's outcomes; `summary.md` collects them.
+  each step's outcomes; `summary.md` collects them. A slice B run's `by_period.csv` adds a `< 40` and a `>= 300` row
+  beside its bins from 40 to 300 d.
 - `benchmark-pixel-completeness`: triage's pixel check on the known-planet set at their catalog ephemerides.
   `pixels.csv` has one row per planet: the outcome, its reason, the best-quality sector's offset and the number of
   sectors measured (`good_sectors`); `summary.md` is the table.
@@ -60,6 +69,18 @@ Published runs are never edited; a correction is a new run.
   themselves stay in the run directory. The null search (`--scramble`,
   [decision 0019](../docs/decisions/0019-null-threshold.md)) has only its `provenance.json`, whose summary counts the
   stars it searched and the signals it emitted.
+- `longsearch`: slice B's search ([decision 0044](../docs/decisions/0044-slice-b-three-transits.md)), production or
+  null (`--scramble`). Its `provenance.json` summary counts the stars by status (`status_ok`, and `status_lc_changed`
+  for stars refused because their light curve isn't the one M2's search read; `lc_changed_not_in_baseline` counts
+  those M2's search read no light curve for), the single dips (`dips`), the dips the artefact rule dropped
+  (`dips_dropped`), the flagged artefact bins (`artefact_bins`), the sample's signals and pairs (`signals`, `pairs`),
+  and the controls' signals and rows. A production run also has `controls.csv`, with a `search` run's columns, for
+  the long-period controls in `benchmarks/known_long_planets.csv`, and its summary says whether the run is valid
+  (`controls_valid`) and lists the required and reported controls it missed (`controls_required_missed`,
+  `controls_missed`, by TOI or name). Two controls' `required` flags, NGTS-34 b's and HD 22946 d's, changed after the
+  production null ran, on the maintainer's call
+  ([decision 0045](../docs/decisions/0045-slice-b-calibrated-values.md), "After the null"). The signals, pairs, single
+  dips, artefact bins and per-star counts stay in the run directory.
 - `targets`: the all-sky sample. Only `provenance.json` is published; its summary counts the stars the TIC query
   returned, those in the sample, those matched to Gaia DR3 and with a FLAME log g, those the FLAME cut kept and those
   covered ([decision 0009](../docs/decisions/0009-gaia-dr3-dwarf-cut.md)). The targets table stays in the run
@@ -70,7 +91,9 @@ Published runs are never edited; a correction is a new run.
 - `threshold`: the detection threshold from the null search
   ([decision 0019](../docs/decisions/0019-null-threshold.md)). `threshold.json` holds the threshold, the counts behind
   it and the highest null signals with their LEO-Vetter outcomes; `null_dropped.csv` lists every null signal left out
-  and the rule that dropped it.
+  and the rule that dropped it. A slice B threshold reads a `longsearch` null: `sde` is then the group's statistic,
+  and each null group in `top` and `threshold_row` adds its dips' times and sectors (`dip_t`, `dip_sectors`) and its
+  `aliases`.
 - `vet`: every vetting check on one signal. `checks.json` holds each check's outcome and evidence, the per-sector
   red-noise factors and the transit-fit summary.
 - `vetting-second-list`: the second list, the light checks on the ten triage signals that matched only a SPOC TCE or
@@ -143,6 +166,16 @@ the nearby eclipsing binary its dip comes from among its possible hosts. Decisio
 [0034](../docs/decisions/0034-neighbour-table-epochs.md) cites it. Its Gaia DR3 source ids and separations are Gaia DR3
 data (above).
 
+`calibration-b1/` holds the tables of slice B's calibration, which set `criteria/search-b1.toml` and
+`criteria/triage-b1.toml` ([decision 0045](../docs/decisions/0045-slice-b-calibrated-values.md)): one folder per
+trial, `T0` to `T13`, and the draft criteria the trials read. They are not production runs, and the runs themselves
+stayed in the build's cache. Its own [README.md](benchmarks/calibration-b1/README.md) says what each trial measured.
+
+`leo-look-2026-12-16.md` is the look at why LEO-Vetter fails slice A's injected planets, written by
+`benchmarks/leo_look.py` from triage completeness run `20261017T040740Z-benchmark-triage-completeness-e6719c6-f34c`,
+and what a narrower held-out width changes ([decision 0046](../docs/decisions/0046-leo-vetter-held-out-width.md)). It
+gates nothing; decision 0046 reads it.
+
 ## Triage
 
 Each run directory under `triage/` is one triage run, which `tess-hunt triage publish` copied unchanged from the run
@@ -176,6 +209,43 @@ The three CSV files share these columns. Times are BTJD (BJD_TDB - 2457000).
   [decision 0010](../docs/decisions/0010-fetch-route-and-qlp-timing.md)).
 - `ruwe`: the star's Gaia DR3 RUWE, under Gaia's licence (above).
 - `shortlisted`: `True` only when novelty, LEO-Vetter and pixels all pass.
+
+Slice A has two triage runs. `20261015T155441Z-triage-7b12e25-3f57` is M2's, under `criteria/triage-v1.toml`, and
+the one M3 vetted from. `20261217T141113Z-triage-f7befff-2793` is M6's, under `criteria/triage-v2.toml`
+([decision 0046](../docs/decisions/0046-leo-vetter-held-out-width.md)), on the production search run again at
+triage-v2's threshold (`benchmarks/20261216T195600Z-search-f7befff-c0d5` and
+`benchmarks/20261216T124631Z-threshold-f7befff-7e8f`); 0046 lists what it adds and drops.
+
+A slice B triage run ([decision 0044](../docs/decisions/0044-slice-b-three-transits.md)) adds two lists of pairs
+of dips: `two_transit.csv`, one row per pair on the stars whose pairs use at most 5 distinct dips, and
+`two_transit_many_dips.csv`, one row per star with more. No row of either is vetted, a candidate or preregistered,
+and none has a call. Run `20261215T165710Z-triage-96f28cd-8148` read the 2026-10-17 catalog snapshot because
+CDS's VizieR, XMatch and TAPVizieR did not answer on 2026-12-15.
+
+In a slice B run's three signal tables the columns above read differently, and five are added:
+- `name`: the signal's name, `<tic>-b<rank>`, so a slice B name never collides with slice A's `<tic>-<rank>`.
+- `engine` is `dips-v1`. `sde` is the group's statistic, its combined depth over its red-noise error at every epoch
+  of the refined ephemeris with data, which the threshold cuts as it cuts slice A's SDE. `depth_snr` is the group's
+  dips' combined depth over its error, so the two often differ. `n_transits` is the number of dips that make the
+  group.
+- `dip_t` (BTJD) and `dip_sectors`: the group's dips' mid-times and sectors, `;`-joined.
+- `aliases`: the longer periods (days) the same dips fit and the data don't rule out, `;`-joined, empty when there are
+  none.
+- `n_transits_trusted`: the group's dips outside timing-suspect sectors, which vet-v3 leaves out
+  ([decision 0022](../docs/decisions/0022-vet-without-timing-suspect-sectors.md)).
+
+`two_transit.csv` has one row per pair:
+- `tic`; `t1`, `t2` (BTJD), `depth1`, `depth2` and `duration` (days): the two dips.
+- `aliases`: the periods the pair fits that survive the data veto and the duration bound, the gap over n, `;`-joined.
+- `novelty`: the novelty check at each alias in the same order, `;`-joined: `pass`, `fail:<object>` or
+  `inconclusive:<category>`.
+- `next_sectors`: the sectors from vet-v3's `[predict]` `first_sector` on that tess-point places the star in,
+  space-joined.
+- `windows`: per alias, `;`-joined, each predicted transit in those sectors as `S<sector>:<mid-time, BTJD>`,
+  space-joined, or `-` when none falls in a sector `benchmarks/tess_sectors.csv` dates.
+
+`two_transit_many_dips.csv` has one row per star left out of `two_transit.csv`: `tic`, `n_dips` (the distinct dips
+its pairs at or above the threshold use), `n_pairs` and `top_statistic` (its strongest pair's statistic).
 
 The loose files in `triage/` ([decision 0012](../docs/decisions/0012-leo-vetter-configuration.md)):
 
@@ -274,10 +344,11 @@ neighbour table in `checks.json` and `checks-with-suspect.json` (`neighbours`), 
 `triceratops.json` (`hosts`, `ruwe`), and the Gaia DR3 columns of the star's row in both checks files
 (`dr3_source_id`, `angular_distance`, `ruwe`, `logg_gspphot`, `mass_flame`, `radius_flame`, `logg_flame`), the
 possible hosts drawn in `plots/centroids.png` and `pixels.png`, and the same values where `dossier.md` shows them.
-The Gaia DR2 and DR3 values the review (`review.json`) quotes, such as radial velocities and their scatter
-(`rv_amplitude_robust`, `rv_chisq_pvalue`), astrometric noise (`astrometric_excess_noise`, `ipd_frac_multi_peak`)
-and non-single-star flags, are Gaia data too, and so are the same text in `dossier.md` and the Gaia
-values in the outputs in `review-scripts.tar.gz`.
+The Gaia DR2 and DR3 values the review (`review.json`), the call (`call.toml`) or a note beside the review
+(`review-notes.toml`) quotes, such as radial velocities and their scatter (`rv_amplitude_robust`,
+`rv_chisq_pvalue`), astrometric noise (`astrometric_excess_noise`, `ipd_frac_multi_peak`) and non-single-star flags,
+are Gaia data too, and so are the same text in `dossier.md` and the Gaia values in the outputs in
+`review-scripts.tar.gz`.
 
 ### Versions
 
@@ -353,6 +424,10 @@ Each directory under `ddt/` holds one DDT ask for a held signal, named as the si
   one row, with CRLF line ends. The DDT PI and who made the file when keep the template's placeholders.
 - `facts.toml`: each fact the proposal states about archives, dates and target lists, with the page it was read from
   and the date it was read.
+- `approval.toml`: the DDT office's answer, typed from its email: the date it came, the outcome, the cadence, the
+  sectors, the acknowledgements it asks for, quoted, and the program number as MIT's DDT page lists it. A preprint
+  whose light curve holds one of those sectors at that cadence acknowledges the program by that number
+  ([decision 0043](../docs/decisions/0043-the-preprint-for-a-pass.md)).
 
 Sending a proposal is the maintainer's act; `predictions/facts.toml` records 241522065-1's state with its date
 (`ddt_241522065`). These files hold no Gaia data, the star's Gaia DR3 source id included, so they are CC BY 4.0 whole.
@@ -405,14 +480,15 @@ confirmed planet.
   gives them) and the repository's URL, which the paper gives under Data Availability. It is the maintainer's file,
   its text changes only with the maintainer's approval, and `preprint run` refuses without it.
 - Each directory `<run id>/` is one production run of `tess-hunt preprint run`, copied unchanged by `tess-hunt
-  preprint publish`: `preprint.md`, `preprint.pdf` rendered from it, the four figures from the record's plots
-  (`transits.png`, `folds.png`, `odd_even.png`, `phase.png`), `manifest.json` and `provenance.json`. The committed copy
-  is the deposited copy. The dataset is not committed, since it holds a light curve: it is deposited from the run
-  directory, and `manifest.json` lists each of its files with its sha256 and licence. It holds the signal's published
-  records, from the M3 record to the one the paper is rendered from, under `vetting/<name>/`; the light curve that
-  record's vetting run read, `lc/<tic>.npz`; and `posterior-prior.npz`, the reproduced fit's samples with each
-  sample's depth, total duration, draw of the stellar radius and planet radius. The Zenodo deposit form's text is not
-  a package file: `tess-hunt preprint zenodo --run RUN_ID` prints it from the run's files.
+  preprint publish`: `preprint.md`, `preprint.pdf` rendered from it, four figures (the record's `transits.png`,
+  `odd_even.png` and `phase.png`, and `folds.png` drawn again with the density-prior fit's model curve, 0043 amended
+  2026-11-15), `manifest.json` and `provenance.json`. The committed copy is the deposited copy. The dataset is not
+  committed, since it holds a light curve: it is deposited from the run directory, and `manifest.json` lists each of
+  its files with its sha256 and licence. It holds the signal's published records, from the M3 record to the one the
+  paper is rendered from, under `vetting/<name>/`; the light curve that record's vetting run read, `lc/<tic>.npz`; and
+  `posterior-prior.npz`, the reproduced fit's samples with each sample's depth, total duration, draw of the stellar
+  radius and planet radius. The Zenodo deposit form's text is not a package file: `tess-hunt preprint zenodo --run
+  RUN_ID` prints it from the run's files.
 
 The paper and its figures are CC BY 4.0, except any Gaia value in the text it quotes from a review or a call or in a
 note beside it, which stays under ESA's terms (above), and the ExoFOP listings it names, which stay under ExoFOP's
