@@ -1026,11 +1026,11 @@ machine first from February 2027.
   or later ([facts.toml](../results/ddt/241522065-1/facts.toml), read 2026-10-27), so FFI-only stars have no light
   curves for S106 or later. Our own photometry stays out of scope: the FFI checkpoint was retired on 2026-11-15, and
   its question comes back only if TIC 241522065's 2-min light curves aren't on MAST by the end of April 2027 (section
-  7). The six held signals with a sector ahead are FFI-only in those sectors, their stars on none of the 2-min target
-  lists read that day, and S110 to S114 are their last sectors through S134
-  ([0039](decisions/0039-ddt-for-held-signals.md), [0040](decisions/0040-predictions-for-held-signals.md)). The DDT
-  office's approval of 2026-11-15 gives 241522065-1 2-min data in S112 to S114
-  ([approval.toml](../results/ddt/241522065-1/approval.toml)). The other five's sectors may never become light curves.
+  7). Five of the six held signals with a sector ahead are FFI-only in those sectors, their stars on none of the 2-min
+  target lists read that day; the sixth, 241522065-1, has 2-min data in S112 to S114 under the DDT office's approval
+  of 2026-11-15 ([approval.toml](../results/ddt/241522065-1/approval.toml)). S110 to S114 are the six's last sectors
+  through S134 ([0039](decisions/0039-ddt-for-held-signals.md), [0040](decisions/0040-predictions-for-held-signals.md)).
+  The other five's sectors may never become light curves.
   They would if QLP resumed, if TESS-SPOC reached past S85, or if a later 2-min list added a star (a list can change
   before its sector). MAST's listings read the same on 2026-10-30: MAST's QLP page says S99 to S104 were uploaded again
   as `v02`, but TIC 241522065's files there are still `v01`. `tess-hunt revet status` reads the listings again before
