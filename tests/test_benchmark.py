@@ -13,6 +13,7 @@ from tess_hunt import longsearch
 from tess_hunt.benchmark import (
     DIPS_PERIOD_EDGES,
     SNR_EDGES,
+    check_production_artefacts,
     classify_dips,
     completeness,
     completeness_map,
@@ -767,6 +768,60 @@ def test_the_dips_engine_needs_slice_b_criteria_and_artefact_bins(tmp_path, monk
     threshold.write_text(json.dumps({"threshold": 12.0, **hashes}))
     extra = ["--engines", "dips", "--artefacts-from", str(source), "--threshold", str(threshold)]
     with pytest.raises(SystemExit, match="other search criteria or code"):
+        dips_inject(tmp_path, monkeypatch, *extra)
+    # Refused before start_run: no run directory is left behind.
+    assert not (tmp_path / "data" / "runs").exists()
+
+
+def production_source(tmp_path) -> tuple[Path, list[str]]:
+    """artefacts_run's bins in a finished production search of every target under the inject's
+    criteria and this checkout's longsearch code, and a production dips inject's extra arguments."""
+    source = artefacts_run(tmp_path)
+    criteria = load_criteria(relaxed_b1(tmp_path))
+    code = longsearch.code_sha256(ROOT)
+    path = source / "provenance.json"
+    provenance = json.loads(path.read_text())
+    provenance |= {
+        "run_id": source.name,
+        "production": True,
+        "scramble": None,
+        "sample": None,
+        "criteria": [{"file": str(criteria.path), "sha256": criteria.sha256}],
+        "search_code_sha256": code,
+    }
+    path.write_text(json.dumps(provenance))
+    threshold = tmp_path / "threshold.json"
+    hashes = {"search_criteria_sha256": criteria.sha256, "search_code_sha256": code}
+    threshold.write_text(json.dumps({"threshold": 12.0, **hashes}))
+    extra = ["--engines", "dips", "--artefacts-from", str(source), "--threshold", str(threshold)]
+    return source, [*extra, "--production"]
+
+
+def test_a_production_inject_takes_a_production_searchs_bins(tmp_path):
+    source, _ = production_source(tmp_path)
+    check_production_artefacts(source, load_criteria(relaxed_b1(tmp_path)))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda p: p.update(production=False), "is not a production run"),
+        (lambda p: p.pop("production"), "is not a production run"),
+        (lambda p: p.update(scramble=1), "is a null"),
+        (lambda p: p.update(sample={"n": 500, "seed": 20261117}), "searched only a --sample"),
+        (lambda p: p["criteria"][0].update(sha256="0" * 64), "ran other search criteria"),
+        (lambda p: p.update(search_code_sha256="0" * 64), "ran other search code"),
+    ],
+)
+def test_a_production_inject_refuses_bins_from_any_run_but_a_production_search(
+    tmp_path, monkeypatch, change, message
+):
+    source, extra = production_source(tmp_path)
+    path = source / "provenance.json"
+    provenance = json.loads(path.read_text())
+    change(provenance)
+    path.write_text(json.dumps(provenance))
+    with pytest.raises(SystemExit, match=f"--artefacts-from {source.name} {message}"):
         dips_inject(tmp_path, monkeypatch, *extra)
     # Refused before start_run: no run directory is left behind.
     assert not (tmp_path / "data" / "runs").exists()

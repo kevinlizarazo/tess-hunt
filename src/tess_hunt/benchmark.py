@@ -1,6 +1,7 @@
 """Benchmarks: recover known planets and injected transits, compare search engines, measure what
 triage passes (completeness.py), and gather vet-v3's controls (controls.py)."""
 
+import json
 import sys
 import time
 from dataclasses import asdict, replace
@@ -15,7 +16,7 @@ import pandas as pd  # noqa: E402
 
 from tess_hunt import longsearch  # noqa: E402
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs  # noqa: E402
-from tess_hunt.config import lc_dir, load_criteria  # noqa: E402
+from tess_hunt.config import Criteria, lc_dir, load_criteria  # noqa: E402
 from tess_hunt.detrend import detrend  # noqa: E402
 from tess_hunt.ephemeris import Ephemeris  # noqa: E402
 from tess_hunt.inject import Injection, draw, inject  # noqa: E402
@@ -547,6 +548,30 @@ def cmd_known(args) -> int:
     return 1 if len(missed) else 0
 
 
+def check_production_artefacts(run: Path, criteria: Criteria) -> None:
+    """Refuse, for a production dips inject, artefact bins from a finished longsearch run
+    (longsearch.read_artefacts checks that) that isn't a production, unscrambled search of every
+    target under `criteria` and this checkout's longsearch code: the dips engine drops the dips in
+    those bins, so the map measures the production search only when they are its bins."""
+    provenance = json.loads((run / "provenance.json").read_text())
+    reasons = (
+        (provenance.get("production") is not True, "is not a production run"),
+        (provenance.get("scramble") is not None, "is a null (scrambled) search"),
+        (provenance.get("sample") is not None, "searched only a --sample of the targets"),
+        (provenance["criteria"][0]["sha256"] != criteria.sha256, "ran other search criteria"),
+        (
+            provenance.get("search_code_sha256") != longsearch.code_sha256(repo_root()),
+            "ran other search code",
+        ),
+    )
+    for refused, reason in reasons:
+        if refused:
+            raise SystemExit(
+                f"--artefacts-from {run.name} {reason}; a production inject needs the production "
+                "search's artefact bins"
+            )
+
+
 def cmd_inject(args) -> int:
     criteria = load_criteria(args.criteria)
     engines = [e.strip() for e in args.engines.split(",")]
@@ -576,6 +601,8 @@ def cmd_inject(args) -> int:
         search["continue_sde"] = level = float(threshold["threshold"])
     rule = criteria["artefacts"] if dips else None
     artefacts = longsearch.read_artefacts(args.artefacts_from, rule) if dips else None
+    if dips and args.production:
+        check_production_artefacts(args.artefacts_from, criteria)
     run = start_run("benchmark-inject", [criteria], args.production, sys.argv)
     if args.threshold:
         run.record_input("threshold", args.threshold)
