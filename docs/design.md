@@ -6,9 +6,9 @@ Amended for M2 from the M2 design of 2026-10-12 (kept outside the repository): s
 sections 4.1, 5.2, 5.4, 5.7, 5.8, 6, 6.2, 7 and 8. Amended for M4 from the M4 design of 2026-10-27 (kept outside the
 repository) and M4's decisions: sections 1.1, 4.1, 7, 8 and 9. Amended for M5 on 2026-11-02 and 2026-11-05 from the
 M5 design of 2026-10-30 (kept outside the repository) and M5's decisions: sections 1.1, 3, 4.1, 6.1, 7, 8 and 9.
-Amended for M6 on 2026-12-16 from the M6 design of 2026-11-12, amended 2026-11-15 (kept outside the repository), and
-M6's decisions: sections 1.1, 2, 3, 4.1, 5.2, 5.4, 5.6, 6.2, 7, 8 and 9. Each changed rule links its decision record
-in [docs/decisions/](decisions/).
+Amended for M6 on 2026-12-16, 2026-12-17 and 2026-12-21 from the M6 design of 2026-11-12, amended 2026-11-15 (kept
+outside the repository), and M6's decisions: sections 1, 1.1, 2, 3, 4.1, 5.2, 5.4, 5.6, 6.2, 7, 8 and 9. Each changed
+rule links its decision record in [docs/decisions/](decisions/).
 Repo: `kevinlizarazo/tess-hunt` (public since 2026-10-28).
 
 ## 1. Goal
