@@ -19,7 +19,7 @@ researcher can:
 - a vetted candidate with a reproducible dossier
 - a Zenodo preprint and dataset
 - transit times preregistered on Zenodo before TESS looks again
-- a TESS Director's Discretionary Time (DDT) proposal for 2-min data
+- a TESS Director's Discretionary Targets (DDT) proposal for 2-min data
 
 Confirmation (radial velocities, high-resolution imaging) needs other people's telescopes and is out of scope.
 
