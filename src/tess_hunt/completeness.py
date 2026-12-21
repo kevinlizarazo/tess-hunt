@@ -431,6 +431,14 @@ def _refuse(args, inject: dict, triaged: dict, crit_triage: Criteria) -> tuple[C
     )
     if triaged["criteria"][0]["sha256"] != crit_search.sha256:
         raise SystemExit(f"{judged} ran other search criteria than {injected}")
+    # The dips engine drops dips in the bins whatever triage's criteria say, so the inject run must
+    # have searched with the bins of the search the triage run judged.
+    source, searched = (inject.get("artefacts") or {}).get("run_id"), triaged.get("search_run")
+    if source is not None and source != searched:
+        raise SystemExit(
+            f"{injected} took its artefact bins from {source}, not from {searched}, the search "
+            f"{judged} judged"
+        )
     # Triage records its search's bins only when its criteria leave them out of LEO-Vetter's input,
     # and check_triage_criteria below holds this run to the same switch: with it off, no bins
     # reach LEO-Vetter's input here or in triage.

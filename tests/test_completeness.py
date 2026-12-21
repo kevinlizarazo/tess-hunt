@@ -800,6 +800,7 @@ def setup_b(tmp_path, monkeypatch, slice_b, mode: str, *extra) -> tuple[list[str
             {
                 "run_id": B1_TRIAGE_RUN,
                 "stage": "triage",
+                "search_run": ARTEFACTS_RUN,
                 "criteria": [search_entry, triage_entry],
                 "inputs": {**snapshot_entries(snap), **snapshot_entries(masks, "mask_"), **read},
                 **shared,
@@ -1012,6 +1013,22 @@ def test_triage_completeness_refuses_an_inject_run_on_other_bins_than_the_triage
     message = f"{B1_INJECT_RUN} read other artefact bins than the ones {B1_TRIAGE_RUN}"
     with pytest.raises(SystemExit, match=message):
         main(switched_triage(tmp_path, argv, other))
+    assert not runs_of(tmp_path, "benchmark-triage-completeness") and not seen["leo"]
+
+
+def test_triage_completeness_refuses_an_inject_run_on_another_searchs_bins(
+    tmp_path, monkeypatch, slice_b
+):
+    argv, seen = setup_b(tmp_path, monkeypatch, slice_b, "triage-completeness")
+    # Under triage-v1 the triage run leaves no bins out of LEO-Vetter's input and records none, so
+    # only the run it triaged shows the inject run's search dropped dips by another search's bins.
+    other = "20261116T000000Z-longsearch-abc-9"
+    runs = tmp_path / "data/runs"
+    write_run(runs / other, {"stage": "longsearch", "production": True, "artefacts": RULE})
+    edit_json(runs / B1_TRIAGE_RUN / "provenance.json", lambda p: p.update(search_run=other))
+    message = f"{B1_INJECT_RUN} took its artefact bins from {ARTEFACTS_RUN}, not from {other}"
+    with pytest.raises(SystemExit, match=message):
+        main(argv)
     assert not runs_of(tmp_path, "benchmark-triage-completeness") and not seen["leo"]
 
 

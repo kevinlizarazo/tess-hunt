@@ -45,7 +45,8 @@ ENGINES = {
 PERIOD_EDGES = [1, 2, 4, 8, 16, 40]
 # Slice B's map stops at 300 d, short of the search's 500 d cap: few draws past it have three
 # covered transits (11 of the 1,987 the production inject run searched), too few for a cell. They
-# stay in injections.csv and completeness_snr.csv, as results/README.md and design.md 5.4 say.
+# stay in injections.csv and completeness_snr.csv, as results/README.md says; design.md 5.4 gives
+# the edge.
 DIPS_PERIOD_EDGES = [40, 60, 90, 135, 200, 300]
 RADIUS_EDGES = [0.5, 1, 2, 4, 8, 16]
 SNR_EDGES = [0, 5, 7, 10, 15, 20, 50, np.inf]
