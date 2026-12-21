@@ -133,10 +133,11 @@ rose from 236 to 274 and the false groups fell from 133 to 25.
 
 ### Triage: `criteria/triage-b1.toml`
 
-Triage-v1's `[threshold]`, `[leo]`, `[leo_metrics]` and `[pixels]`, with one change: LEO-Vetter's `rubble` is 0.5,
-not 0.75. `[novelty]` adds to triage-v1's harmonics 1/n for n from 4 to 46 (46 is the longest TOI period on a sample
-star, 1,838 d, over slice B's 40 d floor), 48 values in all, so a catalog row listed at a multiple of our period
-matches.
+Triage-v1's `[threshold]`, `[leo]`, `[leo_metrics]` and `[pixels]`, with two changes in `[leo_metrics]`: LEO-Vetter's
+`rubble` is 0.5, not 0.75, and `exclude_artefacts` leaves the cadences in flagged artefact bins out of LEO-Vetter's
+input (the maintainer's answer, below). `[novelty]` adds to triage-v1's harmonics 1/n for n from 4 to 46 (46 is the
+longest TOI period on a sample star, 1,838 d, over slice B's 40 d floor), 48 values in all, so a catalog row listed
+at a multiple of our period matches.
 
 Measured on T13's recovered injections and the controls
 ([T13 triage](../../results/benchmarks/calibration-b1/T13/triage/summary.md); with triage-v1's `rubble`,
@@ -203,10 +204,13 @@ many stars and sets the threshold that counts.
   is lost, and that loss is in the strong counts above. The trials' bins came from one first pass's dips under each
   trial's rule, not from a pass of their own (the dips don't depend on the rule). The production run bins its own
   dips under these values.
-- **LEO-Vetter past 40 d.** It calls 39% of the recovered injections planet candidates, against 0.76 in slice A's
-  16 to 40 d bin ([0029](0029-triage-completeness.md)), failing them mostly on secondary, non_unique and chases.
-  `rubble` is the one value changed (above), chosen on 257 injections and seven controls. The pass share in the
-  completeness run (Task 7) is what the papers report.
+- **LEO-Vetter past 40 d.** With `rubble` alone it called 39% of the recovered injections planet candidates, against
+  0.76 in slice A's 16 to 40 d bin ([0029](0029-triage-completeness.md)), failing them mostly on secondary, non_unique
+  and chases. `rubble` and `exclude_artefacts` are the two values changed (above), chosen on 257 injections and seven
+  controls. With both it calls 137 of the 257 on T13, and 220 of the 421 injections recovered at 16.99 or above in
+  the completeness run of Task 7, `20261215T212815Z-benchmark-triage-completeness-96f28cd-3892`
+  ([summary](../../results/benchmarks/20261215T212815Z-benchmark-triage-completeness-96f28cd-3892/summary.md)), whose
+  pass share is what the papers report.
 - **The threshold** above is a preview on 1,000 stars; the production null decides it.
 - **HD 28109 d** shows the search misses planets whose transit times wander by more than its timing tolerance.
 - **Two workarounds the calibration needed**, neither in production: `benchmark triage-calibration` reloads the search
@@ -251,13 +255,13 @@ LEO-Vetter ones under Triage above for the values as committed.
   are judged, and none passes the false-alarm tests. The threshold stays at the floor, 7.0.
 
 The production threshold is counted at ea73732 or later, since a triage refuses one counted before the mask existed.
+The production null started at 14:41:19 UTC on 2026-12-14, and `exclude_artefacts` and `leo_artefacts.py` were
+committed at 15:04:20 UTC (be6357a), after the maintainer's yes; the null reads neither, and the threshold ran after
+both, at 18:40:05 UTC.
 
 ## After the null: the threshold row and two reported controls
 
 The production null (`20261214T144119Z-longsearch-e4ddcd6-74b9`, scramble seed 1) and threshold
-The production null started at 14:41:19 UTC on 2026-12-14, and `exclude_artefacts` and `leo_artefacts.py` were
-committed at 15:04:20 UTC (be6357a), after the maintainer's yes; the null reads neither, and the threshold ran after
-both, at 18:40:05 UTC.
 (`20261214T184005Z-threshold-832fb64-532b`) set the threshold at 16.99, not the floor. The full null has 29,344 stars
 after the host exclusion, against the calibration's 1,000, and three of the 200 highest null groups pass LEO-Vetter's
 false-alarm tests, at 16.99, 16.79 and 11.72.
