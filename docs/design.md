@@ -645,8 +645,9 @@ A check without a passing negative-control test is not merged.
   [summary.md](../results/benchmarks/20261015T131443Z-benchmark-inject-fe29585-8496/summary.md).
 - **Slice B's values** (M6, [0045](decisions/0045-slice-b-calibrated-values.md)): chosen on planets injected into the
   light curves of 500 sample stars, the scrambled light curves of 1,000 others and the positive controls, never on
-  the unscrambled sample's groups or pairs, with TIC 410399327 left out of every set. 0045 gives each value with the
-  measurement it rests on, and the trials' tables are in
+  the unscrambled sample's groups or pairs, with TIC 410399327 left out of every set. The artefact rule's bins came
+  from a first pass of single dips over the whole sample, 410399327 included, as the production run's first pass
+  does. 0045 gives each value with the measurement it rests on, and the trials' tables are in
   [calibration-b1/](../results/benchmarks/calibration-b1/README.md). The maintainer accepted 0045 on 2026-12-14,
   before the null ran. The one number chosen on the unscrambled sample, the two-transit list's limit of 5 dips, sets
   only that list's size (section 4.1, triage).
