@@ -255,6 +255,9 @@ The production threshold is counted at ea73732 or later, since a triage refuses 
 ## After the null: the threshold row and two reported controls
 
 The production null (`20261214T144119Z-longsearch-e4ddcd6-74b9`, scramble seed 1) and threshold
+The production null started at 14:41:19 UTC on 2026-12-14, and `exclude_artefacts` and `leo_artefacts.py` were
+committed at 15:04:20 UTC (be6357a), after the maintainer's yes; the null reads neither, and the threshold ran after
+both, at 18:40:05 UTC.
 (`20261214T184005Z-threshold-832fb64-532b`) set the threshold at 16.99, not the floor. The full null has 29,344 stars
 after the host exclusion, against the calibration's 1,000, and three of the 200 highest null groups pass LEO-Vetter's
 false-alarm tests, at 16.99, 16.79 and 11.72.
