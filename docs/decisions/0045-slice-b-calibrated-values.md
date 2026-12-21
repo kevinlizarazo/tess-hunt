@@ -279,7 +279,13 @@ false-alarm tests, at 16.99, 16.79 and 11.72.
   [`T12/leo-diagnostic/`](../../results/benchmarks/calibration-b1/T12/leo-diagnostic/period_checks.txt).
 - The criteria: [`criteria/search-b1.toml`](../../criteria/search-b1.toml),
   [`criteria/triage-b1.toml`](../../criteria/triage-b1.toml).
-- The controls: [`benchmarks/known_long_planets.csv`](../../benchmarks/known_long_planets.csv).
+- The controls: [`benchmarks/known_long_planets.csv`](../../benchmarks/known_long_planets.csv), written by
+  [`build_controls.py`](../../benchmarks/build_controls.py) and
+  [`finalize_controls.py`](../../benchmarks/finalize_controls.py). Its sha256 at e4ddcd6, the file T13's controls run
+  `20261210T035621Z-longsearch-87250e0-52de` read, is
+  `b158ae208b974e573d6a1271b8057e23641ffbcbec58258a4392813feefb7d24`; at 2de7331, the file the production search
+  `20261214T184706Z-longsearch-2de7331-3ff6` read, it is
+  `9fde2c6f9812ee2ded7f8ffbd2300172f1de1ed6a3c16ada2d491f7d96c4a92e`.
 - The artefact mask: `src/tess_hunt/leo_artefacts.py` (be6357a, ea73732).
 - The script: [`benchmarks/longsearch_calibration.py`](../../benchmarks/longsearch_calibration.py); the triage mode:
   `src/tess_hunt/calibration.py`.

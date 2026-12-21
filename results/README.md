@@ -77,8 +77,10 @@ Published runs are never edited; a correction is a new run.
   and the controls' signals and rows. A production run also has `controls.csv`, with a `search` run's columns, for
   the long-period controls in `benchmarks/known_long_planets.csv`, and its summary says whether the run is valid
   (`controls_valid`) and lists the required and reported controls it missed (`controls_required_missed`,
-  `controls_missed`, by TOI or name). The signals, pairs, single dips, artefact bins and per-star counts stay in the
-  run directory.
+  `controls_missed`, by TOI or name). Two controls' `required` flags, NGTS-34 b's and HD 22946 d's, changed after the
+  production null ran, on the maintainer's call
+  ([decision 0045](../docs/decisions/0045-slice-b-calibrated-values.md), "After the null"). The signals, pairs, single
+  dips, artefact bins and per-star counts stay in the run directory.
 - `targets`: the all-sky sample. Only `provenance.json` is published; its summary counts the stars the TIC query
   returned, those in the sample, those matched to Gaia DR3 and with a FLAME log g, those the FLAME cut kept and those
   covered ([decision 0009](../docs/decisions/0009-gaia-dr3-dwarf-cut.md)). The targets table stays in the run
