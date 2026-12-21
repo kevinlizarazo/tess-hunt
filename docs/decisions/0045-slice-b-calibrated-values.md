@@ -80,7 +80,8 @@ transits on data and TOI-2449 b one, so they aren't controls. TIC 410399327 isn'
 - **NGTS-34 b and HD 22946 d became reported, not required** (the maintainer, 2026-12-14), after the production
   null set a threshold above their statistics (the last section before Evidence).
 
-At the chosen values all seven required controls are found at their period, each as its star's strongest group
+At the chosen values all seven controls then required (five since 2de7331) are found at their period, each as its
+star's strongest group
 ([T13 controls](../../results/benchmarks/calibration-b1/T13/controls.csv)).
 
 ### The search: `criteria/search-b1.toml`
