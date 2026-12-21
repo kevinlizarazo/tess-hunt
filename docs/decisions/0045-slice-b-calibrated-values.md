@@ -72,7 +72,10 @@ transits on data and TOI-2449 b one, so they aren't controls. TIC 410399327 isn'
   0.75 and 1.0: it still wasn't found at its period, and the false groups rose to 40 and 49. A search for a fixed
   period can't follow it.
 - The transit counts in the file (`n_transits`, `n_transits_trusted`) count transits on the detrended, binned light
-  curve the search reads, with at least `min_coverage` of the box on data, rather than on the raw light curve.
+  curve the search reads, rather than on the raw light curve: a transit counts with at least two 30-min bins within
+  its duration ([`benchmarks/build_controls.py`](../../benchmarks/build_controls.py)), not by the search's
+  `min_coverage`. Under `min_coverage` TOI-707 b, HD 28109 c and HD 28109 d would each count one fewer (14, 20 and
+  8). Nothing reads the counts.
 
 - **NGTS-34 b and HD 22946 d became reported, not required** (the maintainer, 2026-12-14), after the production
   null set a threshold above their statistics (the last section before Evidence).

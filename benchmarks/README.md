@@ -29,6 +29,20 @@ exits non-zero if any required planet is missed.
 
 Times in the CSV are BTJD (BJD_TDB - 2457000); durations are in days.
 
+## Long-period known planets
+
+`known_long_planets.csv` holds slice B's positive controls: the eight known planets past 40 d on sample stars with
+three or more transits on data, which a longsearch run reads with `--controls`. [Decision
+0045](../docs/decisions/0045-slice-b-calibrated-values.md) gives the rule for `required` and the maintainer's three
+changes to it (HD 28109 d on 2026-12-09, NGTS-34 b and HD 22946 d at 2de7331). It is a control input, not a criterion.
+
+Two scripts wrote it on 2026-11-17: `build_controls.py` measured each planet on the light curve the search reads and
+wrote a draft, and `finalize_controls.py` kept the file's columns and wrote the hosts' rows of the targets table, the
+file `--control-targets` reads. They ran outside the repository with absolute paths; the committed copies take the
+paths as arguments and change nothing else. Run again on 2026-12-21, they wrote the same draft and the same file,
+byte for byte, as the file before the 2026-12-09 change. The transit counts (`n_transits`, `n_transits_trusted`)
+count a transit with two 30-min bins in its duration, not by `min_coverage`; nothing reads them.
+
 ## Eclipsing-binary control
 
 `eb_control.csv` holds the real-data negative control for the vetting checks: a known eclipsing binary that a vet run
