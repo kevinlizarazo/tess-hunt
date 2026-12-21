@@ -1149,6 +1149,14 @@ def test_longsearch_signals_are_named_with_b(tmp_path, monkeypatch):
     assert "| 13-b1 |" in (run / "summary.md").read_text()
 
 
+def test_a_slice_b_summary_names_its_threshold_by_the_groups_statistic(tmp_path, monkeypatch):
+    argv, _ = slice_b(tmp_path, monkeypatch)
+    assert main(argv) == 0
+    summary = (latest_triage(tmp_path) / "summary.md").read_text()
+    named = "Threshold: the group's statistic, its combined depth over its red-noise error, of "
+    assert named in summary and "SDE" not in summary
+
+
 @pytest.mark.parametrize(("suspect", "trusted"), [((), [3, 3]), ((98,), [2, 1])])
 def test_shortlist_counts_dips_outside_suspect_sectors(tmp_path, monkeypatch, suspect, trusted):
     # Every signal has a dip in sector 98, and 13-b2 has two.

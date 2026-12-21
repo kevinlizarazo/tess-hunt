@@ -483,6 +483,13 @@ def _summary(
     threshold = provenance["threshold"]
     pairs = counts.get("two_transit")
     lead, trusted = ([], []) if pairs is None else (["name"], ["n_transits_trusted"])
+    # Slice B's statistic fills the `sde` column, so the threshold cuts it as it cuts BLS's SDE, but
+    # it is another quantity.
+    statistic = (
+        "SDE"
+        if pairs is None
+        else "the group's statistic, its combined depth over its red-noise error, of"
+    )
     ran = {
         "novelty": counts["signals"],
         "leo_flux": counts["signals"],
@@ -491,7 +498,7 @@ def _summary(
     lines = [
         f"# Triage ({provenance['run_id']})",
         "",
-        f"Search `{provenance['search_run']}`: {n_sample} sample signals. Threshold: SDE "
+        f"Search `{provenance['search_run']}`: {n_sample} sample signals. Threshold: {statistic} "
         f"{threshold['value']:.2f} from `{threshold['run_id']}`. Signals at or above it: "
         f"{counts['signals']}.",
         "",
