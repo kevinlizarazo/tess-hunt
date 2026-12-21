@@ -3,14 +3,17 @@
 - Date: 2026-11-16
 - Status: Accepted. Made in the M6 design (sections 4.2 and 4.3), approved by the maintainer with it on 2026-11-12.
   The search's provisional values, and the choices the M6 build made in `src/tess_hunt/dips.py` within the design's
-  steps, all stated under "How the search finds them", are the build's: its controller's rulings of 2026-11-16 (PF2,
-  PF3, PF6 and PF7; the red-noise estimator; `depth_tolerance`; leaving deep outliers out of the statistic; what a
-  shorter period's dip does to a group), its rulings of 2026-11-17 on the task's review (the shortest period the data
-  allow, with the longer ones as aliases; trains of the star's own dips; `iter_mask_width`; the pair's statistic), its
-  ruling of 2026-11-28 in Task 5's calibration (the red-noise factor at a width a sector has too few bins for), and
-  the implementer's choices, with no acceptance by the maintainer recorded.
-  The red-noise estimator departs from the M6 plan, which counted every cadence; the controller puts that to the
-  maintainer. Decision 0045 sets the values after the calibration.
+  steps, all stated under "How the search finds them", are the build's: its controller's rulings of 2026-11-16
+  (`max_submultiple` reaching at least `period_max_days` / 10; a statistic for each pair; each group's dips recorded
+  as `dip_t` and `dip_sectors`; the red-noise estimator; `depth_tolerance`; leaving deep outliers out of the
+  statistic; what a shorter period's dip does to a group), its rulings of 2026-11-17 on the task's review (the
+  shortest period the data allow, with the longer ones as aliases; trains of the star's own dips; `iter_mask_width`;
+  the pair's statistic), its ruling of 2026-11-28 in Task 5's calibration (the red-noise factor at a width a sector
+  has too few bins for), and the choices of the Claude session that wrote `dips.py`, with no acceptance by the
+  maintainer recorded.
+  The red-noise estimator departs from the M6 plan, which counted every cadence. The maintainer's acceptance of
+  decision 0045 on 2026-12-14, before the null ran, covers it: 0045 keeps `red_noise_clip_sigma` at 5 (the
+  maintainer agreed to this reading on 2026-12-21). Decision 0045 sets the values after the calibration.
 
 ## Context
 
@@ -193,7 +196,7 @@ artefacts, groups tried, groups vetoed, groups dropped as multiples, the stronge
     `test_ranks_mask_each_emitted_groups_transits` (an emitted planet's transit can't veto a later pair's alias);
   - not signals (spec 5.2): `test_a_single_dip_never_becomes_a_signal`, `test_a_pair_is_listed_and_never_a_signal`
     (its aliases include the truth);
-  - pairs (Review Focus 5): `test_a_pair_with_no_surviving_alias_is_not_listed`,
+  - pairs: `test_a_pair_with_no_surviving_alias_is_not_listed`,
     `test_a_pair_of_mismatched_depths_is_not_listed` (3 sigma apart in the comparison's own sigma),
     `test_a_pairs_statistic_is_measured_at_its_common_width`;
   - the data veto (spec 5.2): `test_a_period_that_predicts_a_dip_on_flat_data_is_vetoed`;
@@ -206,7 +209,7 @@ artefacts, groups tried, groups vetoed, groups dropped as multiples, the stronge
     at 55 d with 110 d among its aliases);
   - depths (spec 5.2): `test_dips_of_mismatched_depth_do_not_group`, `test_a_deep_outlier_leaves_the_statistic`,
     `test_a_depth_tolerance_that_would_stop_every_veto_is_refused`;
-  - partial boxes (Review Focus 2): `test_a_partial_box_is_neither_a_dip_nor_a_veto`;
+  - partial boxes: `test_a_partial_box_is_neither_a_dip_nor_a_veto`;
   - the duration bound: `test_a_box_longer_than_the_star_allows_is_not_tried`;
   - the artefact rule's hook: `test_dropped_dips_never_group`, `test_a_dropped_dips_box_leaves_the_data`;
   - red noise: `test_red_noise_factors_see_correlated_noise`, `test_a_constant_sector_skips_the_clip`,
