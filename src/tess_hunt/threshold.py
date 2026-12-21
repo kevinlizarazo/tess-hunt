@@ -406,10 +406,30 @@ def load_v2_catalog(snapshot: Path) -> pd.DataFrame:
     return known
 
 
+def check_production_null(null: Path, provenance: dict) -> None:
+    """Refuse, for a production threshold, a null that was not a production run, searched only a
+    --sample of the targets, or took its artefact bins from another run: a production threshold
+    counts the false alarms of every target, searched as the production search searches them."""
+    if provenance.get("production") is not True:
+        raise SystemExit(f"{null.name} is not a production null; a production threshold needs one")
+    if provenance.get("sample") is not None:
+        raise SystemExit(
+            f"{null.name} searched only a --sample of the targets; a production threshold needs "
+            "a null of every target"
+        )
+    source = (provenance.get("artefacts") or {}).get("run_id")
+    if source is not None and source != provenance.get("run_id"):
+        raise SystemExit(
+            f"{null.name} took its artefact bins from {source}; a production null makes its own"
+        )
+
+
 def cmd_threshold(args) -> int:
     null_prov = json.loads((args.null / "provenance.json").read_text())
     if null_prov["ended_at"] is None or null_prov.get("scramble") is None:
         raise SystemExit(f"{args.null.name} is not a finished null (scrambled) search")
+    if args.production:
+        check_production_null(args.null, null_prov)
     check_mask_snapshot(null_prov, args.mask_catalogs, "null")
     crit_search = check_reproducible(null_prov, args.targets, "null")
     crit_triage = load_criteria(args.criteria_triage)

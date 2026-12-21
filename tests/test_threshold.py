@@ -9,6 +9,7 @@ import pytest
 from synthetic import make_lc, write_catalog_snapshot
 
 from tess_hunt import longsearch
+from tess_hunt import provenance as provenance_module
 from tess_hunt import threshold as threshold_module
 from tess_hunt.catalogs import KNOWN_COLUMNS, load_known, snapshot_inputs
 from tess_hunt.checks import inconclusive
@@ -1191,3 +1192,85 @@ def test_threshold_refuses_artefact_bins_it_cannot_trust_with_the_switch_on(
     with pytest.raises(SystemExit, match=message):
         main(argv)
     assert no_threshold_run(tmp_path)
+
+
+def clean_tree(monkeypatch) -> None:
+    """A production run needs a clean tree; the checkout under test may not be one."""
+    monkeypatch.setattr(
+        provenance_module,
+        "git_state",
+        lambda root: {"commit": "abc1234" + "0" * 33, "dirty_paths": []},
+    )
+
+
+def production_null(argv: list[str], tmp_path, change=None) -> list[str]:
+    """The null behind `argv` made a production run, with `change` applied to its provenance; the
+    production threshold's command line."""
+
+    def edit(p):
+        p["production"] = True
+        if change:
+            change(p)
+
+    path = tmp_path / "null" / "provenance.json"
+    provenance = json.loads(path.read_text())
+    edit(provenance)
+    path.write_text(json.dumps(provenance))
+    return [*argv, "--production"]
+
+
+def passing_leo(monkeypatch) -> None:
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"))
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+
+
+@pytest.mark.parametrize(
+    ("source", "change", "message"),
+    [
+        (None, lambda p: p.update(production=False), "null is not a production null"),
+        (None, lambda p: p.update(production=None), "null is not a production null"),
+        (
+            None,
+            lambda p: p.update(sample={"n": 500, "seed": 20261117}),
+            "null searched only a --sample of the targets",
+        ),
+        (
+            "20261120T000000Z-longsearch-abc-1",
+            None,
+            "null took its artefact bins from 20261120T000000Z-longsearch-abc-1",
+        ),
+    ],
+)
+def test_a_production_threshold_refuses_a_null_that_is_not_a_production_null_of_every_star(
+    tmp_path, monkeypatch, source, change, message
+):
+    argv = production_null(switched_null(tmp_path, monkeypatch, source=source), tmp_path, change)
+    clean_tree(monkeypatch)
+    monkeypatch.setattr(threshold_module, "leo_flux", lambda *a, **k: pytest.fail("judged"))
+    with pytest.raises(SystemExit, match=message):
+        main(argv)
+    assert no_threshold_run(tmp_path)
+
+
+def test_a_production_threshold_takes_a_production_null_with_its_own_bins(tmp_path, monkeypatch):
+    argv = production_null(switched_null(tmp_path, monkeypatch), tmp_path)
+    clean_tree(monkeypatch)
+    passing_leo(monkeypatch)
+    assert main(argv) == 0
+    run = only_run(tmp_path, "threshold")
+    assert json.loads((run / "provenance.json").read_text())["production"] is True
+
+
+def test_a_production_threshold_takes_a_production_null_with_no_artefact_bins(
+    tmp_path, monkeypatch
+):
+    # Slice A's null: no artefacts record, and its `sample` absent as in M2's.
+    argv = null_provenance(tmp_path, monkeypatch)
+    save_star(tmp_path, monkeypatch, 5, sectors=(1,), seed=5)
+    null_tables(tmp_path, [5], {5: sha256_file(tmp_path / "data" / "lc" / "5.npz")})
+    argv = production_null(argv, tmp_path)
+    clean_tree(monkeypatch)
+    passing_leo(monkeypatch)
+    assert main(argv) == 0
+    run = only_run(tmp_path, "threshold")
+    assert json.loads((run / "provenance.json").read_text())["production"] is True
