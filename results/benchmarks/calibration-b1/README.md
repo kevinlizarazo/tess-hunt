@@ -10,7 +10,10 @@ the light curves of 1,000 other sample stars scrambled with seed 20261117, and t
 410399327. Two reads touch other sample stars, as the design allows: the controls' hosts are sample stars, searched
 unscrambled for their known planets; and the artefact rule's bins come from a first pass that found the single dips
 of every sample star, 410399327's among them, as the production run's first pass will. No other unscrambled sample
-star's groups or pairs were read.
+star's groups or pairs were read, with one exception: the threshold previews' trace-backs searched the 12 judged
+scrambled-set stars unscrambled, as [0019](../../../docs/decisions/0019-null-threshold.md) does, and their
+`threshold.json` files publish the unscrambled group found for 3 of them (TIC 940147672, 279157429 and 260266504).
+No value was chosen on them.
 
 - `T0` to `T13`: one directory per trial. `criteria.toml` is the trial's search criteria. The other files are what
   `benchmarks/longsearch_calibration.py` wrote: `summary.md` and its tables (injections by period and radius, the
