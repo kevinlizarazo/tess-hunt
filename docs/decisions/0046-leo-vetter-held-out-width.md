@@ -135,7 +135,8 @@ change, and `rubble` stays 0.75. What followed, per point 4 above, is below.
   ([threshold.json](../../results/benchmarks/20261216T124631Z-threshold-f7befff-7e8f/threshold.json)).
 - **Slice A's production search ran again** with its controls at 20.85
   ([provenance.json](../../results/benchmarks/20261216T195600Z-search-f7befff-c0d5/provenance.json)). Every required
-  control was found at M2's SDE and rank, and the same three that aren't required were missed
+  control was found at M2's SDE and rank, and the same three controls as M2's were missed, 1097.02, 451.02 and
+  451.03, none of them required
   ([controls.csv](../../results/benchmarks/20261216T195600Z-search-f7befff-c0d5/controls.csv)). It gives 30,849
   signals against M2's 31,050, since a star's search stops at the first peak under the threshold.
 - **Triage under triage-v2**
@@ -143,10 +144,15 @@ change, and `rubble` stays 0.75. What followed, per point 4 above, is below.
   or above 20.85. Each is one of the 2,993 M2's triage judged
   ([summary.md](../../results/triage/20261015T155441Z-triage-7b12e25-3f57/summary.md)), at the same period; of the
   other 241, 237 are under 20.85 and 4 are on stars whose search stopped at an earlier signal under it. Novelty's
-  outcome is the same for all 2,752. LEO-Vetter's flux tests changed on 9: 6 pass that didn't (5 failed, 1 wasn't
-  judged) and 3 fail that passed.
+  outcome is the same for all 2,752. The flux tests' outcome changed on 9: 6 pass that didn't (5 failed, 1 was
+  inconclusive with asymmetric unjudged) and 3 fail that passed. Which tests fail changed on 745 more without
+  changing the outcome, and the disposition (FA or FP) on 33 in all. The pixel check, built from the light curve
+  LEO-Vetter judged (`triage.py` 187 and 201-205), gives the same outcome on every signal it judged in both runs, with
+  offsets moved on 4: 423021847-1 from 23.2" to 20.8", 44926986-1 from 10.9" to 10.8", 48010903-1 from 8.3" to
+  8.4" and 399023421-1 from 7.9" to 7.8".
 - **The shortlist** holds 8 signals, against M2's 9.
-  - Added: 469810663-1 (12.691 d, SDE 23.57), whose flux tests M2's triage left unjudged (asymmetric). It passes
+  - Added: 469810663-1 (12.691 d, SDE 23.57), whose flux tests M2's triage left inconclusive (asymmetric
+    unjudged). It passes
     novelty, the flux tests and pixels, and goes to M7.
   - Gone: 296819076-1, at SDE 20.72, under the new threshold; M3 held it
     ([its call](../../results/vetting/296819076-1/call.toml)). And 410399327-1, which odd_even now fails; M3 killed
@@ -181,7 +187,11 @@ M2's triage run stays the one M3 vetted from, and nothing it published changes.
   recount at 0.75 gives LEO-Vetter's own `new_N_transit`, `new_MES` and verdict for every judgement, which the look
   checks before it writes.
 - **The threshold** under triage-v2 rose to 20.85, so triage-v2's run judges none of slice A's signals from 20.24 to
-  20.85; the change was chosen before that was known, on injections and controls only.
+  20.85; the change was chosen before that was known, on injections and controls only. What set it: the null signal
+  at the threshold, 184687706-1 (35.63 d), passes every false-alarm test under triage-v2 and failed
+  `unphysical_duration` under triage-v1 (M2's threshold run's `null_leo.parquet`). What it costs on the injections
+  the value was chosen on: 6 of the 769 have SDE under 20.85, of which LEO-Vetter passed 2, failed 3 and left 1
+  inconclusive under triage-v1 (the triage completeness run's `rows.csv`), so the 29 regained are counted at 20.24.
 
 ## Evidence
 
@@ -195,6 +205,12 @@ M2's triage run stays the one M3 vetted from, and nothing it published changes.
   recount of `new_N_transit` and `new_MES` at another `rubble`, the box `sig_dep` from transit sums, the depth
   deviations, the planted binary, the replay check and the checks of the transit records against LEO-Vetter's own
   `sig_dep`, `new_N_transit`, `new_MES` and verdicts.
+- What followed: the runs it links, triage-v2's threshold, search and triage runs and M2's
+  ([threshold](../../results/benchmarks/20261014T175116Z-threshold-0d6748e-40ac/threshold.json),
+  [search](../../results/benchmarks/20261014T205855Z-search-fe29585-cdf2/controls.csv) and
+  [triage](../../results/triage/20261015T155441Z-triage-7b12e25-3f57/signals.csv)). The comparisons are by tic and
+  rank between the two runs' `signals.csv` and `known_to_spoc.csv`. The 4 signals on stars whose search stopped
+  sooner are read from M2's `signals.csv`: their stars' previous ranks are at SDE 20.37, 20.71, 20.72 and 20.43.
 - [Decision 0029](0029-triage-completeness.md) and its run's
   [summary.md](../../results/benchmarks/20261017T040740Z-benchmark-triage-completeness-e6719c6-f34c/summary.md): the
   769, 637, 123, 9, 36, 24 and 0.761 in Context.

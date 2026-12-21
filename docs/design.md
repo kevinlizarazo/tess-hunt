@@ -1070,7 +1070,8 @@ machine first from February 2027.
   the four fails. The maintainer's answer on 2026-10-22: no LEO-Vetter change then; M6 looked again. M6's look found
   odd_even failing injected planets on transits cut by gaps, on the search's period error and on parities with no
   transit, and secondary failing them on the star's red noise, and the maintainer accepted triage-v2's held-out width
-  of 1.0 durations on 2026-12-16: 29 of the 132 injections triage-v1 lost then pass, and 6 of the 637 it passed don't
+  of 1.0 durations on 2026-12-16: 29 of the 132 injections triage-v1 lost then pass, and 6 of the 637 it passed don't,
+  counted at SDE 20.24; triage-v2's threshold is 20.85, under which 6 of the 769 fall
   ([0046](decisions/0046-leo-vetter-held-out-width.md)). Real planets LEO-Vetter fails for the other causes stay
   missed.
 - **Planets on short-period variables:** the search can spend later ranks on a pulsator's other multiples, so
