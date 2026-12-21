@@ -632,10 +632,18 @@ def test_bls_engines_unchanged(tmp_path):
     before = pd.read_csv(FIXTURE, float_precision="round_trip")
     replay = before[before["engine"] == "bls30"].to_dict("records")
     engines = ["bls30", "bls10"]
+    floats = before.select_dtypes("float").columns
     for planets in (None, replay):
         rows = injection_job((SUN, path, [], crit, engines, 2, 11, planets, LEVEL))
         after = pd.DataFrame(rows).drop(columns=["runtime_s", "lc_sha256"])
-        pd.testing.assert_frame_equal(after, before, check_exact=True)
+        assert list(after.columns) == list(before.columns)
+        pd.testing.assert_frame_equal(
+            after.drop(columns=floats), before.drop(columns=floats), check_exact=True
+        )
+        # Another machine's maths library can move a computed float's last bit (CI's inj_rp_rearth).
+        pd.testing.assert_frame_equal(
+            after[floats], before[floats], check_exact=False, rtol=1e-12, atol=0
+        )
 
 
 def long_star(path, seed=3):
