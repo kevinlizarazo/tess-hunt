@@ -431,6 +431,15 @@ def _refuse(args, inject: dict, triaged: dict, crit_triage: Criteria) -> tuple[C
     )
     if triaged["criteria"][0]["sha256"] != crit_search.sha256:
         raise SystemExit(f"{judged} ran other search criteria than {injected}")
+    # Triage records its search's bins only when its criteria leave them out of LEO-Vetter's input,
+    # and check_triage_criteria below holds this run to the same switch: with it off, no bins
+    # reach LEO-Vetter's input here or in triage.
+    bins = triaged["inputs"].get("search_artefacts")
+    if bins and inject["inputs"].get("artefacts", {}).get("sha256") != bins["sha256"]:
+        raise SystemExit(
+            f"{injected} read other artefact bins than the ones {judged} left out of LEO-Vetter's "
+            "input"
+        )
     if triaged["inputs"].get("targets", {}).get("sha256") != sha256_file(args.targets):
         raise SystemExit(f"--targets differs from the targets {judged} judged")
     if sha256_file(repo_root() / "uv.lock") != inject["uv_lock_sha256"]:

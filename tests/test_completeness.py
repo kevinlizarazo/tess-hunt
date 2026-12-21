@@ -978,6 +978,43 @@ def test_a_slice_b_replay_leaves_the_inject_runs_artefact_bins_out_of_leo_vetter
     np.testing.assert_array_equal(judged["exclude"], flagged if switch else np.zeros_like(flagged))
 
 
+def switched_triage(tmp_path, argv: list[str], bins: Path) -> list[str]:
+    """The slice B triage run judged under triage-v1 with the switch on, recording `bins` as the
+    artefact file its search dropped dips in, as triage does with the switch on; the argv with it."""
+    criteria = switched_on(tmp_path)
+    judged_under(tmp_path, B1_TRIAGE_RUN, criteria)
+    edit_json(
+        tmp_path / "data/runs" / B1_TRIAGE_RUN / "provenance.json",
+        lambda p: p["inputs"].update(search_artefacts=file_entry(bins)),
+    )
+    return [*argv, "--criteria-triage", str(criteria)]
+
+
+def test_triage_completeness_takes_an_inject_run_on_the_bins_the_triage_run_left_out(
+    tmp_path, monkeypatch, slice_b
+):
+    argv, _ = setup_b(tmp_path, monkeypatch, slice_b, "triage-completeness")
+    bins = tmp_path / "data/runs" / ARTEFACTS_RUN / "artefacts.parquet"
+    given = leo_spy(monkeypatch)
+    assert main(switched_triage(tmp_path, argv, bins)) == 0
+    assert len(given) == 1 and len(runs_of(tmp_path, "benchmark-triage-completeness")) == 1
+
+
+def test_triage_completeness_refuses_an_inject_run_on_other_bins_than_the_triage_runs_search(
+    tmp_path, monkeypatch, slice_b
+):
+    argv, seen = setup_b(tmp_path, monkeypatch, slice_b, "triage-completeness")
+    # The triage run's search binned its own artefacts; the inject run read another run's.
+    other = tmp_path / "search-artefacts.parquet"
+    row = {"grid": 0, "sector": 2, "camera": CAMERA, "t_bin": 1360.2}
+    row |= {"n_stars": 12, "expected": 0.5, "p": 1e-9}
+    pd.DataFrame([row], columns=longsearch.ARTEFACT_COLUMNS).to_parquet(other)
+    message = f"{B1_INJECT_RUN} read other artefact bins than the ones {B1_TRIAGE_RUN}"
+    with pytest.raises(SystemExit, match=message):
+        main(switched_triage(tmp_path, argv, other))
+    assert not runs_of(tmp_path, "benchmark-triage-completeness") and not seen["leo"]
+
+
 def test_slice_a_triage_completeness_keeps_its_period_edges(tmp_path, monkeypatch, m2):
     argv, _ = setup(tmp_path, monkeypatch, m2)
     assert main(argv) == 0
