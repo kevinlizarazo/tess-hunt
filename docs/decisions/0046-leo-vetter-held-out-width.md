@@ -79,7 +79,7 @@ than three, and one parity can be empty. Of its 96 lost, odd_even fails or leave
 invalid_transits fails 24, 22 of them left with fewer than three transits once `rubble` drops the cut ones, and
 secondary fails 18.
 
-## Decision (proposed)
+## Decision
 
 1. **`[leo_metrics] hold_out_durations` from 2.0 to 1.0**, in a new `criteria/triage-v2.toml` that is otherwise
    triage-v1. The value is ours, not the paper's (0012): the width around each transit, in transit durations, that
