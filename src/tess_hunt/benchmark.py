@@ -1,9 +1,10 @@
 """Benchmarks: recover known planets and injected transits, compare search engines, measure what
 triage passes (completeness.py), and gather vet-v3's controls (controls.py)."""
 
+import json
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import matplotlib
@@ -13,8 +14,9 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+from tess_hunt import longsearch  # noqa: E402
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs  # noqa: E402
-from tess_hunt.config import lc_dir, load_criteria  # noqa: E402
+from tess_hunt.config import Criteria, lc_dir, load_criteria  # noqa: E402
 from tess_hunt.detrend import detrend  # noqa: E402
 from tess_hunt.ephemeris import Ephemeris  # noqa: E402
 from tess_hunt.inject import Injection, draw, inject  # noqa: E402
@@ -23,6 +25,7 @@ from tess_hunt.pool import process_pool  # noqa: E402
 from tess_hunt.provenance import publish_run, repo_root, sha256_file, start_run  # noqa: E402
 from tess_hunt.recovery import classify  # noqa: E402
 from tess_hunt.search import (  # noqa: E402
+    Signal,
     # The production search's status gate; search.py is frozen, so it keeps its private name.
     _search_status,
     read_threshold,
@@ -37,8 +40,14 @@ from tess_hunt.transit import light_curve  # noqa: E402
 ENGINES = {
     "bls30": {"engine": "bls", "bin_minutes": 30.0},
     "bls10": {"engine": "bls", "bin_minutes": 10.0},
+    "dips": {"engine": "dips", "bin_minutes": 30.0},
 }
 PERIOD_EDGES = [1, 2, 4, 8, 16, 40]
+# Slice B's map stops at 300 d, short of the search's 500 d cap: few draws past it have three
+# covered transits (11 of the 1,987 the production inject run searched), too few for a cell. They
+# stay in injections.csv and completeness_snr.csv, as results/README.md says; design.md 5.4 gives
+# the edge.
+DIPS_PERIOD_EDGES = [40, 60, 90, 135, 200, 300]
 RADIUS_EDGES = [0.5, 1, 2, 4, 8, 16]
 SNR_EDGES = [0, 5, 7, 10, 15, 20, 50, np.inf]
 SEARCHED_COLUMNS = [
@@ -50,6 +59,50 @@ SEARCHED_COLUMNS = [
     "alias",
     "runtime_s",
 ]
+# How a dips search found a truth, in classify_dips' order of precedence.
+RECOVERED_AS = ("period", "group_alias", "harmonic", "missed")
+
+
+def classify_dips(
+    truth: Ephemeris, signals: list[Signal], aliases: list, match_cfg: dict, threshold: float
+) -> dict:
+    """recovery.classify's verdict on a dips search, with how it found the truth kept apart. The dips
+    engine emits a group at the shortest period the data allow and carries the longer periods of
+    the same dips as its aliases (decision 0044), so a truth at one of those is not a miss.
+
+    `recovered_as` is "period" when classify recovers the truth; else "group_alias" when an alias of
+    a signal at or above the threshold matches it, by classify's own period match; else "harmonic"
+    when a signal at or above the threshold matches it at a harmonic, as classify's `alias`; else
+    "missed". "period" is classify's `recovered`, which reads only the first signal at the true
+    period: a weak one ranked ahead of a strong one at the same period makes the row "missed".
+    After that test only signals at or above the threshold take part, so no weak signal stands in
+    front of a strong group alias or harmonic. `aliases` holds each signal's group's aliases, in
+    the order of `signals`."""
+    found = classify(truth, signals, match_cfg, threshold)
+    out = {
+        **found,
+        "recovered_as": "missed",
+        "group_alias_period": np.nan,
+        "group_alias_sde": np.nan,
+        "group_alias_rank": 0,
+    }
+    if found["recovered"]:
+        return {**out, "recovered_as": "period"}
+    strong = [(s, a) for s, a in zip(signals, aliases, strict=True) if s.sde >= threshold]
+    for s, periods in strong:
+        for period in periods:
+            at = classify(truth, [replace(s, period=float(period))], match_cfg, threshold)
+            if at["recovered"]:
+                return {
+                    **out,
+                    "recovered_as": "group_alias",
+                    "group_alias_period": float(period),
+                    "group_alias_sde": s.sde,
+                    "group_alias_rank": s.rank,
+                }
+    if classify(truth, [s for s, _ in strong], match_cfg, threshold)["alias"]:
+        return {**out, "recovered_as": "harmonic"}
+    return out
 
 
 def _replayed(row: dict) -> Injection:
@@ -75,7 +128,8 @@ def plant(
 
 
 def injection_job(job: tuple) -> list[dict]:
-    star, lc_path, known_ephs, crit, engines, per_star, seed, replay, level = job
+    # The dips engine's job ends with the artefact bins it drops dips in (longsearch.search_flat).
+    star, lc_path, known_ephs, crit, engines, per_star, seed, replay, level, *artefacts = job
     # Seeded per star, so two runs inject the same planets into a star whatever its place in the list.
     rng = np.random.default_rng([seed, int(star["tic"])])
     bench, search = crit["benchmark"], crit["search"]
@@ -98,6 +152,11 @@ def injection_job(job: tuple) -> list[dict]:
         # measure a different sample.
         if not covered_sources(lc.sources, crit["sample"]):
             return [{**base, "status": "not_covered_after_fetch"} for base in bases]
+        on_data = None
+        if search["engine"] == "dips" and not draws:
+            # A dips injection's transits are on data by the search's own rule, on the data the
+            # search reads, so a planet drawn with a transit it could never see whole is no miss.
+            on_data = longsearch.covered_transits(detrend(lc, crit["detrend"], known_ephs), search)
     except Exception as exc:  # one bad star must not stop the run; it is recorded, not hidden
         error = f"{type(exc).__name__}: {exc}"
         return [{**base, "status": "error", "error": error} for base in bases]
@@ -114,6 +173,9 @@ def injection_job(job: tuple) -> list[dict]:
                 (search["period_min_days"], search["period_max_days"]),
                 (bench["inject_rp_min_rearth"], bench["inject_rp_max_rearth"]),
                 search["min_transits"],
+                # search-v2 predates the key; its periods are drawn uniform.
+                log_period=bench.get("inject_period_log", False),
+                on_data=on_data,
             )
         )
         if inj is None:
@@ -135,19 +197,30 @@ def injection_job(job: tuple) -> list[dict]:
             scored = []
             for name in engines:
                 started = time.perf_counter()
-                result = search_star(flat, rstar, mstar, {**search, **ENGINES[name]}, rho)
+                cfg = {**search, **ENGINES[name]}
+                if cfg["engine"] == "dips":
+                    status, signals, diagnostics, groups = longsearch.search_flat(
+                        flat, rho, cfg, artefacts[0]
+                    )
+                    aliases = [g.aliases for g in groups]
+                    verdict = classify_dips(inj.ephemeris(), signals, aliases, crit["match"], level)
+                else:
+                    result = search_star(flat, rstar, mstar, cfg, rho)
+                    # As in the search, too few bins or a non-finite top SDE take the
+                    # injection out of the sample.
+                    status = _search_status(result, search["min_points"])
+                    signals, diagnostics = result.signals, result.diagnostics()
+                    verdict = classify(inj.ephemeris(), signals, crit["match"], level)
                 scored.append(
                     {
                         **base,
-                        # As in the search, too few bins or a non-finite top SDE take the
-                        # injection out of the sample.
-                        "status": _search_status(result, search["min_points"]),
+                        "status": status,
                         "engine": name,
                         "runtime_s": time.perf_counter() - started,
                         **{f"inj_{key}": value for key, value in asdict(inj).items()},
                         "expected_snr": expected_snr,
-                        **classify(inj.ephemeris(), result.signals, crit["match"], level),
-                        **result.diagnostics(),
+                        **verdict,
+                        **diagnostics,
                     }
                 )
             rows += scored
@@ -210,12 +283,16 @@ def completeness(rows: pd.DataFrame, column: str, edges) -> pd.DataFrame:
     return pd.DataFrame(out, columns=["engine", "bin", "count", "fraction"])
 
 
+def period_edges(engine: str) -> list[float]:
+    return DIPS_PERIOD_EDGES if ENGINES[engine]["engine"] == "dips" else PERIOD_EDGES
+
+
 def completeness_map(rows: pd.DataFrame, engine: str) -> pd.DataFrame:
     ok = searched(rows)
     g = ok[ok["engine"] == engine]
     # Grouped on the bins' labels, as in completeness(); the categories keep every cell, the empty ones
     # too.
-    p = pd.cut(g["inj_period"], PERIOD_EDGES, right=False).cat.rename_categories(str)
+    p = pd.cut(g["inj_period"], period_edges(engine), right=False).cat.rename_categories(str)
     r = pd.cut(g["inj_rp_rearth"], RADIUS_EDGES, right=False).cat.rename_categories(str)
     stats = g.groupby([r, p], observed=False)["recovered"].agg(["sum", "count"]).reset_index()
     stats.columns = ["radius_bin", "period_bin", "recovered", "count"]
@@ -230,8 +307,9 @@ def plot_map(table: pd.DataFrame, engine: str, path: Path) -> None:
     count = table.pivot(index="radius_bin", columns="period_bin", values="count")
     # pd.cut writes every bin in the edges' common dtype ("[0.5, 1.0)", not "[0.5, 1)"), so the
     # labels must come from the same constructor or the reindex below finds no rows.
+    edges = period_edges(engine)
     rows = [str(i) for i in pd.IntervalIndex.from_breaks(RADIUS_EDGES, closed="left")]
-    cols = [str(i) for i in pd.IntervalIndex.from_breaks(PERIOD_EDGES, closed="left")]
+    cols = [str(i) for i in pd.IntervalIndex.from_breaks(edges, closed="left")]
     frac, count = frac.reindex(index=rows, columns=cols), count.reindex(index=rows, columns=cols)
     fig, ax = plt.subplots(figsize=(7, 5))
     # Fraction is a magnitude: one hue, light to dark. Every cell is labelled so colour is never the only cue.
@@ -253,7 +331,7 @@ def plot_map(table: pd.DataFrame, engine: str, path: Path) -> None:
             )
     ax.set_xticks(
         range(len(cols)),
-        [f"{a:g}-{b:g}" for a, b in zip(PERIOD_EDGES, PERIOD_EDGES[1:], strict=False)],
+        [f"{a:g}-{b:g}" for a, b in zip(edges, edges[1:], strict=False)],
     )
     ax.set_yticks(
         range(len(rows)),
@@ -306,6 +384,11 @@ def add_parser(sub) -> None:
         help="threshold.json: classify and stop at the production threshold",
     )
     i.add_argument("--sample", type=int, default=0, help="draw this many stars at random")
+    i.add_argument(
+        "--artefacts-from",
+        type=Path,
+        help="the dips engine's longsearch run: dips in its artefact bins are dropped",
+    )
     i.set_defaults(func=cmd_inject)
     for mode in (k, i):
         mode.add_argument("--criteria", type=Path, default=Path("criteria/search-v2.toml"))
@@ -314,9 +397,9 @@ def add_parser(sub) -> None:
         )
         mode.add_argument("--workers", type=int, default=8)
         mode.add_argument("--production", action="store_true")
-    # completeness builds on this module's injection pieces, and controls on completeness, so they are imported
-    # once this one has loaded.
-    from tess_hunt import completeness, controls
+    # completeness builds on this module's injection pieces, and calibration and controls on completeness, so
+    # they are imported once this one has loaded.
+    from tess_hunt import calibration, completeness, controls
 
     t = modes.add_parser(
         "triage-completeness",
@@ -335,6 +418,34 @@ def add_parser(sub) -> None:
     )
     t.add_argument("--targets", type=Path, required=True)
     t.set_defaults(func=completeness.cmd_triage_completeness)
+    cal = modes.add_parser(
+        "triage-calibration",
+        help="slice B's calibration: judge recovered injections and controls under a named triage "
+        "criteria file, with no triage run (never production)",
+    )
+    cal.add_argument("--inject-run", type=Path, help="the inject run's directory")
+    cal.add_argument(
+        "--targets", type=Path, help="the targets the inject run searched (with --inject-run)"
+    )
+    cal.add_argument(
+        "--mask-catalogs",
+        type=Path,
+        help="the snapshot the runs masked with; the controls' hosts' catalogued objects are "
+        "excluded from LEO-Vetter's input with it, as triage excludes them",
+    )
+    cal.add_argument(
+        "--controls-run", type=Path, help="an unscrambled longsearch run that searched controls"
+    )
+    cal.add_argument(
+        "--control-targets",
+        type=Path,
+        help="the control hosts' targets it read (with --controls-run)",
+    )
+    cal.add_argument(
+        "--catalogs", type=Path, required=True, help="the v2 snapshot to judge novelty with"
+    )
+    cal.add_argument("--criteria-triage", type=Path, required=True)
+    cal.set_defaults(func=calibration.cmd_triage_calibration)
     x = modes.add_parser(
         "pixel-completeness",
         help="the pixel check on the known planets at their catalog ephemerides",
@@ -344,6 +455,7 @@ def add_parser(sub) -> None:
     x.set_defaults(func=completeness.cmd_pixel_completeness)
     for mode in (t, x):
         mode.add_argument("--criteria-triage", type=Path, default=Path("criteria/triage-v1.toml"))
+    for mode in (t, x, cal):
         mode.add_argument("--workers", type=int, default=8)
         mode.add_argument("--production", action="store_true")
     c = modes.add_parser(
@@ -378,6 +490,11 @@ def add_parser(sub) -> None:
 
 def cmd_known(args) -> int:
     criteria = load_criteria(args.criteria)
+    if criteria["search"]["engine"] != "bls":
+        raise SystemExit(
+            f"{args.criteria.name} sets [search] engine {criteria['search']['engine']!r}; "
+            "benchmark known runs slice A's BLS search"
+        )
     run = start_run("benchmark-known", [criteria], args.production, sys.argv)
     run.record_input("known", args.known)
     run.record_input("targets", args.targets)
@@ -434,6 +551,30 @@ def cmd_known(args) -> int:
     return 1 if len(missed) else 0
 
 
+def check_production_artefacts(run: Path, criteria: Criteria) -> None:
+    """Refuse, for a production dips inject, artefact bins from a finished longsearch run
+    (longsearch.read_artefacts checks that) that isn't a production, unscrambled search of every
+    target under `criteria` and this checkout's longsearch code: the dips engine drops the dips in
+    those bins, so the map measures the production search only when they are its bins."""
+    provenance = json.loads((run / "provenance.json").read_text())
+    reasons = (
+        (provenance.get("production") is not True, "is not a production run"),
+        (provenance.get("scramble") is not None, "is a null (scrambled) search"),
+        (provenance.get("sample") is not None, "searched only a --sample of the targets"),
+        (provenance["criteria"][0]["sha256"] != criteria.sha256, "ran other search criteria"),
+        (
+            provenance.get("search_code_sha256") != longsearch.code_sha256(repo_root()),
+            "ran other search code",
+        ),
+    )
+    for refused, reason in reasons:
+        if refused:
+            raise SystemExit(
+                f"--artefacts-from {run.name} {reason}; a production inject needs the production "
+                "search's artefact bins"
+            )
+
+
 def cmd_inject(args) -> int:
     criteria = load_criteria(args.criteria)
     engines = [e.strip() for e in args.engines.split(",")]
@@ -444,13 +585,27 @@ def cmd_inject(args) -> int:
         # As the production search does (spec 5.6): production is judged at the null's threshold.
         raise SystemExit("a production injection run needs --threshold")
     search = dict(criteria["search"])
+    if any(ENGINES[e]["engine"] != search["engine"] for e in engines):
+        raise SystemExit(
+            f"--engines {args.engines}: each must run the engine {args.criteria.name} sets "
+            f"({search['engine']})"
+        )
+    dips = search["engine"] == "dips"
+    if dips != bool(args.artefacts_from):
+        # The dips engine drops the dips in a run's artefact bins, as the production search does.
+        raise SystemExit("--artefacts-from goes with the dips engine, and the dips engine needs it")
     level = criteria["benchmark"]["provisional_sde"]
     if args.threshold:
         threshold = read_threshold(args.threshold)
+        code = longsearch.code_sha256 if dips else search_code_sha256
         hashes = (threshold["search_criteria_sha256"], threshold["search_code_sha256"])
-        if hashes != (criteria.sha256, search_code_sha256(repo_root())):
+        if hashes != (criteria.sha256, code(repo_root())):
             raise SystemExit(f"{args.threshold} belongs to other search criteria or code")
         search["continue_sde"] = level = float(threshold["threshold"])
+    rule = criteria["artefacts"] if dips else None
+    artefacts = longsearch.read_artefacts(args.artefacts_from, rule) if dips else None
+    if dips and args.production:
+        check_production_artefacts(args.artefacts_from, criteria)
     run = start_run("benchmark-inject", [criteria], args.production, sys.argv)
     if args.threshold:
         run.record_input("threshold", args.threshold)
@@ -470,6 +625,11 @@ def cmd_inject(args) -> int:
         run.record_input(name, path)
     if args.manifest:
         run.record_input("fetch_manifest", args.manifest)
+    if dips:
+        run.record_input("artefacts", args.artefacts_from / "artefacts.parquet")
+        run.record("artefacts", {**rule, "run_id": args.artefacts_from.resolve().name})
+        # A calibration run has no threshold to name its code, and replaying it searches again.
+        run.record("search_code_sha256", longsearch.code_sha256(repo_root()))
     known = load_known(args.catalogs)
     fallback = criteria["detrend"]["fallback_duration_days"]
     mask_sources = tuple(criteria["detrend"]["mask_sources"])
@@ -494,6 +654,17 @@ def cmd_inject(args) -> int:
         picks = np.random.default_rng(args.seed).choice(len(stars), size=args.sample, replace=False)
         stars = [stars[i] for i in sorted(picks)]
     crit = {**criteria.values, "search": search}
+    extra: dict[int, list[dict]] = {}
+    if dips:
+        window = rule["artefact_window_days"]
+        flagged = longsearch.flagged_bins(artefacts, window)
+        placed = longsearch.cameras(stars)
+        extra = {
+            int(s["tic"]): [
+                {"flagged": flagged, "cameras": placed.get(int(s["tic"]), {}), "window": window}
+            ]
+            for s in stars
+        }
     jobs = [
         (
             s,
@@ -505,6 +676,7 @@ def cmd_inject(args) -> int:
             args.seed,
             replays.get(int(s["tic"])),
             level,
+            *extra.get(int(s["tic"]), []),
         )
         for s in stars
     ]
@@ -516,10 +688,13 @@ def cmd_inject(args) -> int:
     ok = searched(rows)
     statuses = rows["status"].value_counts()
     source = f"the threshold in `{args.threshold.name}`" if args.threshold else "`provisional_sde`"
+    measure = f"SDE {level:g}"
+    if dips:
+        measure = f"a statistic (its group's combined depth over the red-noise error) of {level:g}"
     lines = [
         f"# Injection recovery ({run.provenance['run_id']})",
         "",
-        f"Recovered: a signal at the injected ephemeris with SDE {level:g} or above ({source}).",
+        f"Recovered: a signal at the injected ephemeris with {measure} or above ({source}).",
         "",
     ]
     if args.replay:

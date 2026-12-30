@@ -669,10 +669,12 @@ def test_publish_refuses_without_a_call(tmp_path, monkeypatch):
     # The unpublished call stands in no row, and it did not stop the publish.
     assert "2-1" not in readme
 
-    # Publishing the same runs again re-renders only the dossier and the README.
-    (signal / "dossier.md").write_text("stale\n")
+    # Publishing the same runs again renders only the README; the published dossier keeps its bytes.
+    kept = sha256_file(signal / "dossier.md")
+    (repo / "results" / "vetting" / "README.md").unlink()
     assert main(argv) == 0
-    assert (signal / "dossier.md").read_text() == dossier.render(signal)
+    assert sha256_file(signal / "dossier.md") == kept
+    assert (repo / "results" / "vetting" / "README.md").read_text() == readme
     # Another TRICERATOPS run would overwrite published files: refused, nothing touched.
     other = made_run(
         tmp_path,
@@ -906,10 +908,9 @@ def test_trim_applies_decision_0038_to_a_record_published_before_it(tmp_path, mo
     for again in (replace, replace[:-1]):
         assert main(again) == 0
         assert published(repo) == replaced
-    # Publishing the record's own runs again with the new titles run renders the dossier again and changes nothing
-    # else; with the run it replaced, it is refused.
+    # Publishing the record's own runs again with the new titles run leaves the dossier alone and changes nothing;
+    # with the run it replaced, it is refused.
     republish = [*publish_argv(runs, "run", "triceratops", "literature"), "--titles", str(other)]
-    (signal / "dossier.md").write_text("stale\n")
     assert main(republish) == 0
     assert published(repo) == replaced
     with pytest.raises(SystemExit, match="another literature.json"):

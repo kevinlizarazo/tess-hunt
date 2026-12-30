@@ -1898,11 +1898,12 @@ def cmd_publish(args) -> int:
             for name, source in files.items()
             if (dest / name).exists() and sha256_file(dest / name) != sha256_file(source)
         )
-        # A version is published once, when its dossier.md, written last, is there; nothing in it changes after. Until
-        # then the same runs finish an interrupted publish. After it they render only the README, which a publish
-        # stopped between the two left unwritten.
-        if previous is not None and (dest / "dossier.md").is_file():
-            if changed or not all((dest / name).exists() for name in files):
+        # A record is published once, when its dossier.md, written last, is there. Until then the same runs finish an
+        # interrupted publish. After it they render only the README, which a publish stopped between the two left
+        # unwritten, and never the dossier, which a later renderer could change. Nothing in a version changes after.
+        same = not changed and all((dest / name).exists() for name in files)
+        if (dest / "dossier.md").is_file() and (same or previous is not None):
+            if not same:
                 raise SystemExit(f"{where} is already published; a published record never changes")
             left = dossier.listed(root)[1]
             _write(root / "README.md", dossier.readme(root))

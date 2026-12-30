@@ -1,0 +1,80 @@
+# Search criteria for slice B, version 1 (M6): three or more transits from 40 days up (decision 0044).
+# Every value is provisional until decision 0045, which sets them on injections, the positive controls and
+# scrambled light curves. Changing a value after that needs a docs/decisions entry first.
+
+[sample]
+teff_min = 5300.0        # exclusive
+teff_max = 6500.0
+tmag_max = 10.5
+logg_min = 4.0
+logg_max = 5.5
+min_sectors = 4
+recent_sector_min = 97
+recent_sector_max = 107
+flame_logg_min = 4.0     # Gaia DR3 FLAME log g, where it exists (decision 0009)
+
+[fetch]
+min_good_cadences = 100
+
+# Products whose timestamps the producer has announced as wrong: kept for detection, flagged so
+# timing work can leave them out (decision 0010).
+[[fetch.timing_suspect]]
+provenance = "QLP"
+sectors = [99, 100, 101, 102, 103, 104]
+version = "v01"
+
+[detrend]
+window_days = 2.0               # provisional: wide enough to keep the longest box's depth
+edge_cutoff_days = 0.5
+break_tolerance_days = 0.5
+clip_sigma = 3.0                # upward outliers only
+min_points_per_sector = 100
+known_mask_width = 2.0          # multiples of the catalog duration
+fallback_duration_days = 0.25   # known planets with no catalog duration
+mask_sources = ["TOI", "CTOI", "archive"]   # known planets and candidates; other snapshot rows are novelty evidence only
+
+[search]
+engine = "dips"
+bin_minutes = 30.0
+period_min_days = 40.0
+period_max_days = 300.0
+min_transits = 3
+durations_hours = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 13.0, 16.0, 20.0]
+duration_factor = 2.0           # boxes up to this x the central transit duration at each period (0008)
+step_fraction = 0.25            # provisional: boxes slide by this share of their duration
+dip_snr_min = 4.0               # provisional
+min_coverage = 0.75             # provisional: share of a box's bins on data (Review Focus 2)
+timing_tolerance = 0.75          # provisional: share of the duration a dip may sit off its predicted time
+depth_sigma = 2.5               # provisional
+depth_tolerance = 0.1           # provisional: share of the depth added in quadrature for box mismatch
+veto_sigma = 3.0                # provisional
+red_noise_clip_sigma = 5.0      # provisional
+max_submultiple = 30            # provisional
+alias_min_days = 40.0           # provisional
+refine_steps = 21               # provisional
+max_signals = 3                 # provisional
+continue_sde = 9.0              # provisional; production runs take the null threshold (0019)
+iter_mask_width = 2.0           # provisional
+max_dips = 60                   # provisional: the strongest dips per star that are grouped
+min_points = 100                # binned points a star needs to be searched, as in search-v2
+
+[artefacts]
+artefact_window_days = 0.15      # provisional: bins on the real time, per sector and camera
+artefact_p = 1e-10               # provisional: a bin is flagged below this Poisson probability
+
+[null]
+segment_gap_days = 0.5          # a sector splits into segments at every internal gap longer than this
+placement_gap_days = 1.0        # the gap left between moved segments
+
+[match]
+sigma_p = 2.5                   # Coughlin et al. 2014
+sigma_t = 2.0
+
+[benchmark]
+provisional_sde = 9.0           # provisional; replaced by the null-calibrated threshold in production
+required_recovery_snr = 12.0    # TOI "Planet SNR" at or above this must be recovered
+inject_period_log = true        # periods drawn log-uniform over [search]'s 40 to 300 days
+inject_rp_min_rearth = 0.5
+inject_rp_max_rearth = 16.0
+inject_u1 = 0.40
+inject_u2 = 0.21

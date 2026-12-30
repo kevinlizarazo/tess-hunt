@@ -1,0 +1,101 @@
+{
+  "argv": [
+    "tess-hunt",
+    "benchmark",
+    "triage-completeness",
+    "--inject-run",
+    "$TESS_HUNT_DATA/runs/20261215T144527Z-benchmark-inject-2de7331-c03b",
+    "--triage-run",
+    "$TESS_HUNT_DATA/runs/20261215T165710Z-triage-96f28cd-8148",
+    "--catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-17T142814Z",
+    "--mask-catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-13",
+    "--targets",
+    "$TESS_HUNT_DATA/runs/20261013T031523Z-targets-cce2f6e-b0d4/targets.parquet",
+    "--criteria-triage",
+    "criteria/triage-b1.toml",
+    "--workers",
+    "12",
+    "--production"
+  ],
+  "criteria": [
+    {
+      "file": "criteria/search-b1.toml",
+      "sha256": "4ec0991359af6a5d78307082dcd1d67d6a7546ebd9fba3e165733029798ad57a"
+    },
+    {
+      "file": "criteria/triage-b1.toml",
+      "sha256": "135cc7989da36a410345d0cbf811234dbdfeac606da39c829f6644f0da446967"
+    }
+  ],
+  "ended_at": "2026-12-15T21:38:42.371902+00:00",
+  "git": {
+    "commit": "96f28cdbd8819d0dc359c59d3fea52a204f30ab7",
+    "dirty_paths": []
+  },
+  "inject_run": "20261215T144527Z-benchmark-inject-2de7331-c03b",
+  "inputs": {
+    "artefacts": {
+      "file": "artefacts.parquet",
+      "sha256": "33aa86c0e212098e55af0d95efa0288393d167c4df153a4f0695b22501bd158e"
+    },
+    "catalog_manifest": {
+      "file": "manifest.json",
+      "sha256": "f722fdd58328b01eabfc8e4fbc1fc576a3de934f0b97e836087086a577a6ba5d"
+    },
+    "injections": {
+      "file": "injections.csv",
+      "sha256": "5f3fd10b9b0cfbdb85b5ae923392a4298dd51b74ddd6ff49f57cbff0b748ba09"
+    },
+    "known": {
+      "file": "known.parquet",
+      "sha256": "8a87504a96e483e921aeb8fba567538e77c9b3acb66944d7121fc284c40495ed"
+    },
+    "mask_ctoi.csv": {
+      "file": "ctoi.csv",
+      "sha256": "1059ac9235aa11d4bf914153ddc0278431709f090607497325a9b7c208911bb4"
+    },
+    "mask_pscomppars.csv": {
+      "file": "pscomppars.csv",
+      "sha256": "c7281981ad065f2b91fcc5871c449167051a80b187ffd63f4930090b1c74778a"
+    },
+    "mask_toi.csv": {
+      "file": "toi.csv",
+      "sha256": "f8c8085178780e343a7e84dc8938023fada22a5bfbf895265ba1916624f1cd0b"
+    },
+    "targets": {
+      "file": "targets.parquet",
+      "sha256": "04029fd9f9172976d43bf9669938072560a92c900bb1d2f29d06fed27f333dbb"
+    }
+  },
+  "production": true,
+  "python": "3.12.14",
+  "run_id": "20261215T212815Z-benchmark-triage-completeness-96f28cd-3892",
+  "stage": "benchmark-triage-completeness",
+  "started_at": "2026-12-15T21:28:15.471135+00:00",
+  "summary": {
+    "error": 0,
+    "judged": 421,
+    "leo_flux": {
+      "fail": 163,
+      "inconclusive": 38,
+      "pass": 220
+    },
+    "not_reproduced": 0,
+    "novelty": {
+      "fail": 0,
+      "inconclusive": 8,
+      "pass": 413
+    },
+    "recovered": 421,
+    "searched": 1987
+  },
+  "threshold": {
+    "file": "threshold.json",
+    "run_id": "20261214T184005Z-threshold-832fb64-532b",
+    "value": 16.994248679509152
+  },
+  "triage_run": "20261215T165710Z-triage-96f28cd-8148",
+  "uv_lock_sha256": "a76f6b19a0171535a5eb596f5dfa3b4a8b908c48c34c27f447b9b8cd1cf70824"
+}

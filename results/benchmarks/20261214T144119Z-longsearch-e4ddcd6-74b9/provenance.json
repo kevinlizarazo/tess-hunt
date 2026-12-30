@@ -1,0 +1,81 @@
+{
+  "argv": [
+    "tess-hunt",
+    "longsearch",
+    "--targets",
+    "$TESS_HUNT_DATA/runs/20261013T031523Z-targets-cce2f6e-b0d4/targets.parquet",
+    "--catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-13",
+    "--criteria",
+    "criteria/search-b1.toml",
+    "--scramble",
+    "1",
+    "--baseline-search",
+    "$TESS_HUNT_DATA/runs/20261014T205855Z-search-fe29585-cdf2",
+    "--production",
+    "--workers",
+    "16"
+  ],
+  "artefacts": {
+    "artefact_p": 1e-10,
+    "artefact_window_days": 0.15,
+    "run_id": "20261214T144119Z-longsearch-e4ddcd6-74b9"
+  },
+  "baseline_search": "20261014T205855Z-search-fe29585-cdf2",
+  "criteria": [
+    {
+      "file": "criteria/search-b1.toml",
+      "sha256": "4ec0991359af6a5d78307082dcd1d67d6a7546ebd9fba3e165733029798ad57a"
+    }
+  ],
+  "ended_at": "2026-12-14T17:50:39.041746+00:00",
+  "git": {
+    "commit": "e4ddcd6d5059556b2de643016dcbc8293f1bf28c",
+    "dirty_paths": []
+  },
+  "inputs": {
+    "baseline_stars": {
+      "file": "stars.parquet",
+      "sha256": "5df0ad602e76b600653063dc4e0d389c3c6d6686ca087a9e52e9d3de977deb8d"
+    },
+    "ctoi.csv": {
+      "file": "ctoi.csv",
+      "sha256": "1059ac9235aa11d4bf914153ddc0278431709f090607497325a9b7c208911bb4"
+    },
+    "pscomppars.csv": {
+      "file": "pscomppars.csv",
+      "sha256": "c7281981ad065f2b91fcc5871c449167051a80b187ffd63f4930090b1c74778a"
+    },
+    "targets": {
+      "file": "targets.parquet",
+      "sha256": "04029fd9f9172976d43bf9669938072560a92c900bb1d2f29d06fed27f333dbb"
+    },
+    "toi.csv": {
+      "file": "toi.csv",
+      "sha256": "f8c8085178780e343a7e84dc8938023fada22a5bfbf895265ba1916624f1cd0b"
+    }
+  },
+  "production": true,
+  "python": "3.12.14",
+  "run_id": "20261214T144119Z-longsearch-e4ddcd6-74b9",
+  "sample": null,
+  "scramble": 1,
+  "search_code_sha256": "6afe740583ff1ceaf767282a83de4925040b8e712970f7ebc3de0a632e651881",
+  "stage": "longsearch",
+  "started_at": "2026-12-14T14:41:19.424597+00:00",
+  "summary": {
+    "artefact_bins": 2038,
+    "control_rows": 0,
+    "control_signals": 0,
+    "dips": 210311,
+    "dips_dropped": 149132,
+    "lc_changed_not_in_baseline": 19,
+    "pairs": 105067,
+    "signals": 904,
+    "stars": 30195,
+    "status_lc_changed": 19,
+    "status_ok": 30176
+  },
+  "threshold": null,
+  "uv_lock_sha256": "a76f6b19a0171535a5eb596f5dfa3b4a8b908c48c34c27f447b9b8cd1cf70824"
+}

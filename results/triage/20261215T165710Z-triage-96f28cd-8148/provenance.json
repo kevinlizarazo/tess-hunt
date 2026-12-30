@@ -1,0 +1,150 @@
+{
+  "argv": [
+    "tess-hunt",
+    "triage",
+    "run",
+    "--search",
+    "$TESS_HUNT_DATA/runs/20261214T184706Z-longsearch-2de7331-3ff6",
+    "--threshold",
+    "$TESS_HUNT_DATA/runs/20261214T184005Z-threshold-832fb64-532b",
+    "--catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-17T142814Z",
+    "--mask-catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-13",
+    "--targets",
+    "$TESS_HUNT_DATA/runs/20261013T031523Z-targets-cce2f6e-b0d4/targets.parquet",
+    "--criteria-triage",
+    "criteria/triage-b1.toml",
+    "--workers",
+    "12",
+    "--production"
+  ],
+  "criteria": [
+    {
+      "file": "criteria/search-b1.toml",
+      "sha256": "4ec0991359af6a5d78307082dcd1d67d6a7546ebd9fba3e165733029798ad57a"
+    },
+    {
+      "file": "criteria/triage-b1.toml",
+      "sha256": "135cc7989da36a410345d0cbf811234dbdfeac606da39c829f6644f0da446967"
+    }
+  ],
+  "ended_at": "2026-12-15T17:12:00.910677+00:00",
+  "git": {
+    "commit": "96f28cdbd8819d0dc359c59d3fea52a204f30ab7",
+    "dirty_paths": []
+  },
+  "inputs": {
+    "catalog_manifest": {
+      "file": "manifest.json",
+      "sha256": "f722fdd58328b01eabfc8e4fbc1fc576a3de934f0b97e836087086a577a6ba5d"
+    },
+    "known": {
+      "file": "known.parquet",
+      "sha256": "8a87504a96e483e921aeb8fba567538e77c9b3acb66944d7121fc284c40495ed"
+    },
+    "mask_ctoi.csv": {
+      "file": "ctoi.csv",
+      "sha256": "1059ac9235aa11d4bf914153ddc0278431709f090607497325a9b7c208911bb4"
+    },
+    "mask_pscomppars.csv": {
+      "file": "pscomppars.csv",
+      "sha256": "c7281981ad065f2b91fcc5871c449167051a80b187ffd63f4930090b1c74778a"
+    },
+    "mask_toi.csv": {
+      "file": "toi.csv",
+      "sha256": "f8c8085178780e343a7e84dc8938023fada22a5bfbf895265ba1916624f1cd0b"
+    },
+    "search_artefacts": {
+      "file": "artefacts.parquet",
+      "sha256": "33aa86c0e212098e55af0d95efa0288393d167c4df153a4f0695b22501bd158e"
+    },
+    "search_pairs": {
+      "file": "pairs.parquet",
+      "sha256": "e291c6275a3b6b9551d01a31e24a5c6760d861a6b05d219f818a2381a3c6d14c"
+    },
+    "search_signals": {
+      "file": "signals.parquet",
+      "sha256": "e95edef5ff699dbf5909059c92d66cbbf5a7a57a311c83b46f1c30f64912cc73"
+    },
+    "search_stars": {
+      "file": "stars.parquet",
+      "sha256": "adfb008b191065461cac8ef0b5e3dad59c752f307a01fe5b6871ecb4c4f47eed"
+    },
+    "targets": {
+      "file": "targets.parquet",
+      "sha256": "04029fd9f9172976d43bf9669938072560a92c900bb1d2f29d06fed27f333dbb"
+    },
+    "tess_sectors": {
+      "file": "tess_sectors.csv",
+      "sha256": "2055f8a42c38bea916a78a58af778126b8d844386fe2217fa466589a5ae88092"
+    },
+    "threshold": {
+      "file": "threshold.json",
+      "sha256": "665c68941037afdf95c7036ebb5b73f730a9cbad4c17f30ceebde210dc305100"
+    },
+    "vet_criteria": {
+      "file": "vet-v3.toml",
+      "sha256": "9b01a9067e0728ddc2eaded3e7cb2b4de98e4fb15c3353a5413706979ec1aec4"
+    }
+  },
+  "production": true,
+  "python": "3.12.14",
+  "run_id": "20261215T165710Z-triage-96f28cd-8148",
+  "search_run": "20261214T184706Z-longsearch-2de7331-3ff6",
+  "search_stage": "longsearch",
+  "stage": "triage",
+  "started_at": "2026-12-15T16:57:10.745520+00:00",
+  "summary": {
+    "known_to_spoc": 18,
+    "leo_flux": {
+      "fail": 330,
+      "inconclusive": 1,
+      "pass": 2
+    },
+    "leo_unknown": {
+      "asymmetric": 4,
+      "odd_even": 7
+    },
+    "literature_incomplete": [
+      342784073
+    ],
+    "novelty": {
+      "fail": 3,
+      "inconclusive": 26,
+      "pass": 304
+    },
+    "novelty_inconclusive": {
+      "known_to_spoc": 18,
+      "no_period_object": 7,
+      "stale_catalog_epoch": 1
+    },
+    "pixels": {
+      "fail": 1,
+      "inconclusive": 0,
+      "pass": 1
+    },
+    "pixels_ran": 2,
+    "sample_signals": 711,
+    "shortlisted": 1,
+    "signals": 333,
+    "threshold": 16.994248679509152,
+    "timing_suspect_signals": 154,
+    "two_transit": {
+      "first_sector": 110,
+      "listed_pairs": 186,
+      "listed_stars": 80,
+      "many_dips_stars": 179,
+      "max_dips": 5,
+      "pairs": 46922,
+      "sectors_file": "benchmarks/tess_sectors.csv",
+      "stars": 259
+    }
+  },
+  "threshold": {
+    "file": "threshold.json",
+    "run_id": "20261214T184005Z-threshold-832fb64-532b",
+    "value": 16.994248679509152
+  },
+  "uv_lock_sha256": "a76f6b19a0171535a5eb596f5dfa3b4a8b908c48c34c27f447b9b8cd1cf70824"
+}

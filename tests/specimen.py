@@ -358,6 +358,14 @@ def prepared(repo: Path) -> None:
         f'["{tp.PACKAGE}"]\ndoi = "{tp.DOI}"\nconcept = "10.5281/zenodo.99999998"\n'
         f"published = {CLAIM['date']}\n"
     )
+    # A DDT approval of the 2-min Sector 65 that r2's light curve adds, so the paper shows the DDT acknowledgement; its
+    # program number is made up too. Sector 112 would contradict the story: r2's vetting run comes before it starts.
+    ddt = repo / preprint.DDT / NAME
+    ddt.mkdir(parents=True)
+    (ddt / "approval.toml").write_text(
+        'received = 2023-04-20\noutcome = "approved"\ncadence = "2-min"\nsectors = [65]\n'
+        'program = "DDT-999"\nacknowledge = ["The TESS mission and its DDT program."]\n'
+    )
 
 
 def build(tmp: Path, mp) -> tuple[Path, Path]:
@@ -406,10 +414,11 @@ def specimen(out: Path) -> None:
     with tempfile.TemporaryDirectory() as tmp, pytest.MonkeyPatch.context() as mp:
         repo, record = build(Path(tmp), mp)
         author = preprint.load_author(repo / preprint.AUTHOR)
-        text = preprint.render(record, author, repo, version=VERSION)
+        # Reproduced once, for the text and the fold's model curve: the fit takes most of the run.
+        posterior = preprint.reproduce(record)
+        text = preprint.render(record, author, repo, version=VERSION, posterior=posterior)
         out.mkdir(parents=True, exist_ok=True)
-        for name in preprint.FIGURES:
-            shutil.copyfile(record / "plots" / name, out / name)
+        preprint.figures(record, posterior, out)
         (out / "specimen.md").write_text(text)
         # The CLI logs at INFO, which would print each step of WeasyPrint's layout and font subsetting.
         logging.getLogger().setLevel(logging.WARNING)

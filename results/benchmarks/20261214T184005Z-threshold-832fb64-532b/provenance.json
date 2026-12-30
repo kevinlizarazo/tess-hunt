@@ -1,0 +1,89 @@
+{
+  "argv": [
+    "tess-hunt",
+    "triage",
+    "threshold",
+    "--null",
+    "$TESS_HUNT_DATA/runs/20261214T144119Z-longsearch-e4ddcd6-74b9",
+    "--targets",
+    "$TESS_HUNT_DATA/runs/20261013T031523Z-targets-cce2f6e-b0d4/targets.parquet",
+    "--catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-13T163454Z",
+    "--mask-catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-13",
+    "--criteria-triage",
+    "criteria/triage-b1.toml",
+    "--production",
+    "--workers",
+    "16"
+  ],
+  "criteria": [
+    {
+      "file": "criteria/search-b1.toml",
+      "sha256": "4ec0991359af6a5d78307082dcd1d67d6a7546ebd9fba3e165733029798ad57a"
+    },
+    {
+      "file": "criteria/triage-b1.toml",
+      "sha256": "135cc7989da36a410345d0cbf811234dbdfeac606da39c829f6644f0da446967"
+    }
+  ],
+  "ended_at": "2026-12-14T18:42:18.154791+00:00",
+  "git": {
+    "commit": "832fb641dd5dd33fb9a00b08017e588ff3a04c60",
+    "dirty_paths": []
+  },
+  "inputs": {
+    "catalog_manifest": {
+      "file": "manifest.json",
+      "sha256": "5fecac30d23d7afc143bae3c0c3d5ca56a055e0be73c7b4fe3c051bd4e497a75"
+    },
+    "known": {
+      "file": "known.parquet",
+      "sha256": "8b21e82ba0fd6a5f0b4be271b0eb77a34c112d0fd91cd334a2d8412a431db867"
+    },
+    "mask_ctoi.csv": {
+      "file": "ctoi.csv",
+      "sha256": "1059ac9235aa11d4bf914153ddc0278431709f090607497325a9b7c208911bb4"
+    },
+    "mask_pscomppars.csv": {
+      "file": "pscomppars.csv",
+      "sha256": "c7281981ad065f2b91fcc5871c449167051a80b187ffd63f4930090b1c74778a"
+    },
+    "mask_toi.csv": {
+      "file": "toi.csv",
+      "sha256": "f8c8085178780e343a7e84dc8938023fada22a5bfbf895265ba1916624f1cd0b"
+    },
+    "null_artefacts": {
+      "file": "artefacts.parquet",
+      "sha256": "d8072d560e4e0405ef05a075444cb738e1209c6916fe28c2abc0382d546441ed"
+    },
+    "null_signals": {
+      "file": "signals.parquet",
+      "sha256": "1961dcd30df9486f8806d593348f3677a650d87d7e510762d73ff71efbdbf57d"
+    },
+    "null_stars": {
+      "file": "stars.parquet",
+      "sha256": "c6da4cb38c90f0719a366b7ecd8d0d187c5e2344428334bc3e80345d3f3d5073"
+    },
+    "targets": {
+      "file": "targets.parquet",
+      "sha256": "04029fd9f9172976d43bf9669938072560a92c900bb1d2f29d06fed27f333dbb"
+    }
+  },
+  "production": true,
+  "python": "3.12.14",
+  "run_id": "20261214T184005Z-threshold-832fb64-532b",
+  "stage": "threshold",
+  "started_at": "2026-12-14T18:40:05.178735+00:00",
+  "summary": {
+    "evaluated": 200,
+    "excluded": 23,
+    "excluded_host_signals": 367,
+    "excluded_host_stars": 832,
+    "expected_false_alarms": 1.0290008178844057,
+    "floor_used": false,
+    "n_null_stars": 29344,
+    "threshold": 16.994248679509152
+  },
+  "uv_lock_sha256": "a76f6b19a0171535a5eb596f5dfa3b4a8b908c48c34c27f447b9b8cd1cf70824"
+}

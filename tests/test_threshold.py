@@ -8,25 +8,31 @@ import pandas as pd
 import pytest
 from synthetic import make_lc, write_catalog_snapshot
 
+from tess_hunt import longsearch
+from tess_hunt import provenance as provenance_module
 from tess_hunt import threshold as threshold_module
 from tess_hunt.catalogs import KNOWN_COLUMNS, load_known, snapshot_inputs
 from tess_hunt.checks import inconclusive
 from tess_hunt.cli import main
 from tess_hunt.config import load_criteria
 from tess_hunt.detrend import detrend
-from tess_hunt.ephemeris import Ephemeris
+from tess_hunt.ephemeris import Ephemeris, in_transit
 from tess_hunt.leo import LeoOutcome
 from tess_hunt.provenance import sha256_file
 from tess_hunt.search import search_code_sha256, search_input, search_star
 from tess_hunt.threshold import (
+    LEO_ARTEFACTS,
+    LEO_WRAPPER,
     _leo_job,
     _own_transits_job,
     all_thresholds,
     check_leo_code,
     check_null_light_curves,
+    check_reproducible,
     check_search,
     compute_threshold,
     exclude_known,
+    leo_wrappers,
     own_transits,
 )
 
@@ -252,6 +258,49 @@ def test_check_leo_code_refuses_a_wrapper_it_cannot_trace(leo_repo, state, messa
     root, provenance = leo_repo
     problems = check_leo_code({**provenance, "git": {**provenance["git"], **state}}, root)
     assert len(problems) == 1 and message in problems[0], problems
+
+
+def test_check_leo_code_checks_the_mask_of_leo_vetters_input_beside_the_wrapper(leo_repo):
+    root, before = leo_repo
+    mask = root / LEO_ARTEFACTS
+    mask.write_text("GRIDS = (0, 1)\n")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "mask")
+    after = {**before, "git": {"commit": git(root, "rev-parse", "HEAD"), "dirty_paths": []}}
+    assert check_leo_code(after, root, LEO_WRAPPER, LEO_ARTEFACTS) == []
+    # A run made before the mask existed fails the check, as does a mask changed since the run.
+    old = before["git"]["commit"][:7]
+    assert check_leo_code(before, root, LEO_WRAPPER, LEO_ARTEFACTS) == [
+        f"{LEO_ARTEFACTS} at {old} cannot be read from this checkout"
+    ]
+    mask.write_text("GRIDS = (0,)\n")
+    new = after["git"]["commit"][:7]
+    assert check_leo_code(after, root, LEO_WRAPPER, LEO_ARTEFACTS) == [
+        f"{LEO_ARTEFACTS} differs from the one at {new}"
+    ]
+    # Called with no wrapper, it checks leo.py alone, as before.
+    assert check_leo_code(after, root) == []
+
+
+def test_the_mask_code_is_checked_with_the_switch_on_or_against_a_run_that_had_it(leo_repo):
+    root, before = leo_repo
+    (root / LEO_ARTEFACTS).write_text("GRIDS = (0, 1)\n")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "mask")
+    after = {**before, "git": {"commit": git(root, "rev-parse", "HEAD"), "dirty_paths": []}}
+    on = load_criteria(TRIAGE_B1)
+    both = (LEO_WRAPPER, LEO_ARTEFACTS)
+    # A run from before the mask never masked, and with the switch off this checkout masks nothing:
+    # leo.py alone decides, so slice A keeps accepting the runs it accepted.
+    assert leo_wrappers(before, root, TRIAGE) == (LEO_WRAPPER,)
+    assert check_leo_code(before, root, *leo_wrappers(before, root, TRIAGE)) == []
+    # With the switch on, the run must have masked with the same code, so one from before is refused.
+    assert leo_wrappers(before, root, on) == both
+    assert check_leo_code(before, root, *leo_wrappers(before, root, on)) == [
+        f"{LEO_ARTEFACTS} at {before['git']['commit'][:7]} cannot be read from this checkout"
+    ]
+    # A run made since the mask is checked whatever the switch.
+    assert leo_wrappers(after, root, TRIAGE) == leo_wrappers(after, root, on) == both
 
 
 def stars_table(lc_sha256: dict, status=None) -> pd.DataFrame:
@@ -837,3 +886,391 @@ def test_threshold_cli_counts_ok_sample_hosts_and_checks_only_candidates_light_c
     )
     dropped = pd.read_csv(run / "null_dropped.csv")
     assert dropped[["tic", "reason", "detail"]].values.tolist() == [[6, "host", "candidate"]]
+
+
+def test_threshold_ties_a_longsearch_null_to_its_own_code(tmp_path, monkeypatch):
+    b1 = load_criteria(ROOT / "criteria" / "search-b1.toml")
+    code = longsearch.code_sha256(ROOT)
+    threshold = threshold_json(criteria_sha=b1.sha256, code_sha=code)
+    production = provenance(criteria_sha=b1.sha256, code_sha=code)
+    assert check_search(production, threshold, [threshold]) == []
+    slice_a = provenance(criteria_sha=SEARCH.sha256, code_sha=search_code_sha256(ROOT))
+    problems = check_search(slice_a, threshold, [threshold])
+    assert any("criteria" in p for p in problems) and any("code" in p for p in problems)
+    # A run's code is checked against this checkout's hash of its own stage's code.
+    monkeypatch.chdir(ROOT)
+    targets = tmp_path / "targets.parquet"
+    pd.DataFrame({**SUN, "tic": [5]}).to_parquet(targets)
+    null = {
+        "stage": "longsearch",
+        "scramble": 1,
+        "inputs": {"targets": {"sha256": sha256_file(targets)}},
+        "criteria": [{"file": "criteria/search-b1.toml", "sha256": b1.sha256}],
+        "search_code_sha256": code,
+    }
+    assert check_reproducible(null, targets, "null").sha256 == b1.sha256
+    with pytest.raises(SystemExit, match="search code changed"):
+        check_reproducible({**null, "stage": "search"}, targets, "null")
+
+
+B1 = load_criteria(ROOT / "criteria" / "search-b1.toml")
+
+
+def longsearch_null(tmp_path, monkeypatch, group, artefacts, cameras, **lc):
+    """A finished longsearch null of star 5 (light curve `lc`) whose one group is `group`, with the
+    artefact bins `artefacts` and tess-point's `cameras` for the star; the threshold command line."""
+    stage = {"file": "criteria/search-b1.toml", "sha256": B1.sha256}
+    code = longsearch.code_sha256(ROOT)
+    argv = null_provenance(
+        tmp_path,
+        monkeypatch,
+        lambda p: p.update(stage="longsearch", criteria=[stage], search_code_sha256=code),
+    )
+    save_star(tmp_path, monkeypatch, 5, **lc)
+    # A null group as longsearch writes it, its dips' times and sectors in list columns.
+    base = {"tic": 5, "rank": 1, "depth": 2e-3, "depth_snr": 20.0, "sde": 15.0, "n_transits": 3}
+    row = {**base, "engine": "dips-v1", "control": False, **group}
+    pd.DataFrame([row]).to_parquet(tmp_path / "null" / "signals.parquet")
+    sha = sha256_file(tmp_path / "data" / "lc" / "5.npz")
+    star = {"tic": 5, "control": False, "status": "ok", "lc_sha256": sha}
+    pd.DataFrame([star]).to_parquet(tmp_path / "null" / "stars.parquet")
+    table = pd.DataFrame(artefacts, columns=longsearch.ARTEFACT_COLUMNS)
+    table.to_parquet(tmp_path / "null" / "artefacts.parquet")
+    monkeypatch.setattr(
+        longsearch, "cameras", lambda stars: {int(s["tic"]): cameras for s in stars}
+    )
+    return argv
+
+
+def test_threshold_judges_a_longsearch_null_on_the_light_curve_it_searched(tmp_path, monkeypatch):
+    b1, code = B1, longsearch.code_sha256(ROOT)
+    signal = {
+        **{"period": 61.2, "t0": 1330.0, "duration": 0.25},
+        **{"dip_t": [1330.0, 1391.2, 1452.4], "dip_sectors": [1, 3, 5], "aliases": [122.4]},
+    }
+    noise = dict(sectors=(1, 3, 5), noise_ppm=300.0, seed=5)
+    argv = longsearch_null(tmp_path, monkeypatch, signal, [], {}, **noise)
+    lc = make_lc(tic=5, **noise)
+    artefacts = tmp_path / "null" / "artefacts.parquet"
+    calls = []
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    assert main(argv) == 0
+    run = only_run(tmp_path, "threshold")
+    result = json.loads((run / "threshold.json").read_text())
+    assert result["threshold"] == 15.0 and result["search_code_sha256"] == code
+    assert result["top"][0]["dip_t"] == signal["dip_t"]
+    # The trace-back ran slice B's search: the noise star has no group of its own.
+    own = result["threshold_row"]["own_transits"]
+    assert own["built"] is False and own["reason"] == "the unscrambled search found no signal"
+    inputs = json.loads((run / "provenance.json").read_text())["inputs"]
+    assert inputs["null_artefacts"]["sha256"] == sha256_file(artefacts)
+    scrambled, exclude, _ = longsearch.search_input(lc, [], b1.values, 1)
+    (call,) = calls
+    np.testing.assert_array_equal(call["lc"].time, scrambled.time)
+    np.testing.assert_array_equal(call["lc"].flux, scrambled.flux)
+    np.testing.assert_array_equal(call["exclude"], exclude)
+    assert call["crit_detrend"] == b1["detrend"]
+
+
+def test_a_slice_b_null_group_made_of_the_stars_own_transits_traces_back_to_them():
+    b1 = load_criteria(ROOT / "criteria" / "search-b1.toml").values
+    # test_dips' 70 d planet, three transits in sectors 1, 19 and 42.
+    lc = make_lc(
+        sectors=(1, 19, 42), noise_ppm=300.0, signals=[(70.0, 1330.0, 0.25, 1.5e-3)], seed=1
+    )
+    scrambled, _, order = longsearch.search_input(lc, [], b1, 1)
+    # A null signal on the first transit, which seed 1 moves 507 d.
+    first = in_transit(lc.time[order], Ephemeris(1e4, 1330.0, 0.25))
+    eph = Ephemeris(1e4, float(scrambled.time[first].mean()), 0.25)
+    assert abs(eph.t0 - 1330.0) > 1.0
+    none = {"flagged": {}, "cameras": {}, "window": 0.3}
+    out = own_transits(lc, SUN, [], b1, 1, eph, none)
+    assert out["built"] is True and out["overlap"] == 1.0 and abs(out["period"] - 70.0) < 0.1
+    # The null's artefact bins are in real time: over the transits, they leave the unscrambled
+    # search nothing to find.
+    flagged = {
+        (0, s, 2): {math.floor((t + d) / 0.3) for d in (-0.1, 0.0, 0.1)}
+        for s, t in ((1, 1330.0), (19, 1820.0), (42, 2450.0))
+    }
+    dropped = {"flagged": flagged, "cameras": dict.fromkeys((1, 19, 42), 2), "window": 0.3}
+    out = own_transits(lc, SUN, [], b1, 1, eph, dropped)
+    assert out["built"] is False and out["reason"] == "the unscrambled search found no signal"
+
+
+@pytest.mark.parametrize("flagged", [False, True])
+def test_threshold_traces_a_longsearch_null_with_its_artefact_bins(tmp_path, monkeypatch, flagged):
+    planet = dict(
+        sectors=(1, 19, 42), noise_ppm=300.0, signals=[(70.0, 1330.0, 0.25, 1.5e-3)], seed=1
+    )
+    scrambled, _, order = longsearch.search_input(make_lc(tic=5, **planet), [], B1.values, 1)
+    # The null group sits on the planet's first transit, which seed 1 moves 493 d.
+    first = in_transit(make_lc(tic=5, **planet).time[order], Ephemeris(1e4, 1330.0, 0.25))
+    moved = float(scrambled.time[first].mean())
+    assert abs(moved - 1330.0) > 1.0
+    group = {"period": 1e4, "t0": moved, "duration": 0.25}
+    group |= {"dip_t": [moved], "dip_sectors": [1], "aliases": []}
+    # One first-grid bin over that transit's real time, on the star's camera in sector 1.
+    window = B1["artefacts"]["artefact_window_days"]
+    row = {"grid": 0, "sector": 1, "camera": 2, "t_bin": math.floor(1330.0 / window) * window}
+    row |= {"n_stars": 12, "expected": 0.5, "p": 1e-9}
+    cameras = dict.fromkeys((1, 19, 42), 2)
+    argv = longsearch_null(
+        tmp_path, monkeypatch, group, [row] if flagged else [], cameras, **planet
+    )
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"))
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    assert main(argv) == 0
+    result = json.loads((only_run(tmp_path, "threshold") / "threshold.json").read_text())
+    own = result["threshold_row"]["own_transits"]
+    if flagged:
+        # The bin drops the first transit's dip: two transits are left, which make no group.
+        assert own["built"] is False and own["reason"] == "the unscrambled search found no signal"
+    else:
+        assert own["built"] is True and own["overlap"] == 1.0 and abs(own["period"] - 70.0) < 0.1
+
+
+TRIAGE_B1 = ROOT / "criteria" / "triage-b1.toml"
+WINDOW = B1["artefacts"]["artefact_window_days"]
+
+
+def bin_at(t: float, grid: int) -> int:
+    return math.floor((t - 0.5 * grid * WINDOW) / WINDOW)
+
+
+def in_bin(lc, sector: int, t: float, grid: int) -> np.ndarray:
+    """The cadences of `lc` in `sector` inside the bin of `grid` that holds time `t`."""
+    lo = bin_at(t, grid) * WINDOW + 0.5 * grid * WINDOW
+    return (lc.sector == sector) & (lc.time >= lo) & (lc.time < lo + WINDOW)
+
+
+def test_leo_job_masks_a_scrambled_cadence_by_the_time_it_was_observed(tmp_path, monkeypatch):
+    lc = save_star(tmp_path, monkeypatch, sectors=(1, 2, 3, 4, 5, 6), noise_ppm=300.0, seed=6)
+    # Bins on both grids on the star's camera in sector 2, one on the unplaced camera in sector 4,
+    # and one on camera 2 in sector 4, where tess-point places the star in no camera.
+    flagged = {
+        (0, 2, 2): {bin_at(1355.0, 0)},
+        (1, 2, 2): {bin_at(1360.0, 1)},
+        (0, 4, longsearch.UNPLACED): {bin_at(1410.0, 0)},
+        (0, 4, 2): {bin_at(1412.0, 0)},
+    }
+    bins = {"flagged": flagged, "cameras": {1: 2, 2: 2, 3: 2}, "window": WINDOW}
+    calls = []
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    _leo_job(leo_job(search=B1.values, leo_artefacts=bins))
+    scrambled, known, order = longsearch.search_input(lc, KNOWN, B1.values, 3)
+    observed = in_bin(lc, 2, 1355.0, 0) | in_bin(lc, 2, 1360.0, 1) | in_bin(lc, 4, 1410.0, 0)
+    assert observed.sum() >= 3 * 7 and not (observed & in_bin(lc, 4, 1412.0, 0)).any()
+    (call,) = calls
+    np.testing.assert_array_equal(call["lc"].time, scrambled.time)
+    np.testing.assert_array_equal(call["exclude"], known | observed[order])
+    # The scramble moved those cadences, so the bins read on the scrambled times would mask others.
+    masked = observed[order]
+    assert (scrambled.time[masked] != lc.time[order][masked]).all()
+    on_scrambled = in_bin(scrambled, 2, 1355.0, 0) | in_bin(scrambled, 2, 1360.0, 1)
+    on_scrambled |= in_bin(scrambled, 4, 1410.0, 0)
+    assert not np.array_equal(on_scrambled, masked)
+
+
+def test_leo_job_without_bins_excludes_only_the_known_objects(tmp_path, monkeypatch):
+    lc = save_star(tmp_path, monkeypatch)
+    calls = []
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    _leo_job(leo_job(search=B1.values, leo_artefacts=None))
+    _, exclude = search_input(lc, KNOWN, B1.values, 3)
+    (call,) = calls
+    np.testing.assert_array_equal(call["exclude"], exclude)
+
+
+NOISE_GROUP = {
+    **{"period": 61.2, "t0": 1330.0, "duration": 0.25},
+    **{"dip_t": [1330.0, 1391.2, 1452.4], "dip_sectors": [1, 3, 5], "aliases": [122.4]},
+}
+NOISE = dict(sectors=(1, 3, 5), noise_ppm=300.0, seed=5)
+# One first-grid bin in sector 1 on the star's camera, and one in sector 3 on another camera.
+ARTEFACT_ROWS = [
+    {"grid": 0, "sector": 1, "camera": 2, "t_bin": bin_at(1330.0, 0) * WINDOW},
+    {"grid": 0, "sector": 3, "camera": 4, "t_bin": bin_at(1385.0, 0) * WINDOW},
+]
+ARTEFACT_ROWS = [r | {"n_stars": 12, "expected": 0.5, "p": 1e-12} for r in ARTEFACT_ROWS]
+
+
+def switched_null(tmp_path, monkeypatch, rows=ARTEFACT_ROWS, source=None):
+    """longsearch_null's noise star with artefact bins `rows`, which the null made itself or, with
+    `source`, read from that run; the threshold command line under triage-b1, whose switch is on."""
+    cameras = dict.fromkeys((1, 3, 5), 2)
+    argv = longsearch_null(tmp_path, monkeypatch, NOISE_GROUP, rows, cameras, **NOISE)
+    made = {**B1["artefacts"], "run_id": source or "null"}
+
+    def change(p):
+        p.update(run_id="null", artefacts=made)
+        if source:
+            read = tmp_path / "data" / "runs" / source / "artefacts.parquet"
+            p["inputs"]["artefacts"] = {"file": read.name, "sha256": sha256_file(read)}
+
+    if source:
+        (tmp_path / "data" / "runs" / source).mkdir(parents=True)
+        table = pd.DataFrame(rows, columns=longsearch.ARTEFACT_COLUMNS)
+        table.to_parquet(tmp_path / "data" / "runs" / source / "artefacts.parquet")
+        # The null's own copy is not what it read.
+        empty = pd.DataFrame(columns=longsearch.ARTEFACT_COLUMNS)
+        empty.to_parquet(tmp_path / "null" / "artefacts.parquet")
+    path = tmp_path / "null" / "provenance.json"
+    provenance = json.loads(path.read_text())
+    change(provenance)
+    path.write_text(json.dumps(provenance))
+    return [*argv, "--criteria-triage", str(TRIAGE_B1)]
+
+
+def no_threshold_run(tmp_path) -> bool:
+    runs = tmp_path / "data" / "runs"
+    return not runs.exists() or not list(runs.glob("*-threshold-*"))
+
+
+@pytest.mark.parametrize("source", [None, "20261120T000000Z-longsearch-abc-1"])
+def test_threshold_leaves_the_nulls_artefact_bins_out_of_leo_vetters_input(
+    tmp_path, monkeypatch, source
+):
+    argv = switched_null(tmp_path, monkeypatch, source=source)
+    calls = []
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"), calls)
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+    assert main(argv) == 0
+    lc = make_lc(tic=5, **NOISE)
+    scrambled, _, order = longsearch.search_input(lc, [], B1.values, 1)
+    # The bin on another camera than the star's covers cadences too, and they stay.
+    observed = in_bin(lc, 1, 1330.0, 0)
+    assert observed.any() and in_bin(lc, 3, 1385.0, 0).any()
+    (call,) = calls
+    np.testing.assert_array_equal(call["lc"].time, scrambled.time)
+    np.testing.assert_array_equal(call["exclude"], observed[order])
+    run = only_run(tmp_path, "threshold")
+    read = tmp_path / "data" / "runs" / source if source else tmp_path / "null"
+    inputs = json.loads((run / "provenance.json").read_text())["inputs"]
+    assert inputs["null_artefacts"]["sha256"] == sha256_file(read / "artefacts.parquet")
+
+
+def slice_a_null(tmp_path, monkeypatch) -> list[str]:
+    argv = null_provenance(tmp_path, monkeypatch)
+    save_star(tmp_path, monkeypatch, 5, sectors=(1,), seed=5)
+    null_tables(tmp_path, [5], {5: sha256_file(tmp_path / "data" / "lc" / "5.npz")})
+    return [*argv, "--criteria-triage", str(TRIAGE_B1)]
+
+
+def lose_the_nulls_bins(tmp_path, monkeypatch) -> list[str]:
+    argv = switched_null(tmp_path, monkeypatch)
+    (tmp_path / "null" / "artefacts.parquet").unlink()
+    return argv
+
+
+def change_the_bins_read(tmp_path, monkeypatch) -> list[str]:
+    argv = switched_null(tmp_path, monkeypatch, source="20261120T000000Z-longsearch-abc-1")
+    read = tmp_path / "data" / "runs" / "20261120T000000Z-longsearch-abc-1" / "artefacts.parquet"
+    pd.DataFrame(ARTEFACT_ROWS[:1], columns=longsearch.ARTEFACT_COLUMNS).to_parquet(read)
+    return argv
+
+
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        # A slice A null has no artefact bins: the switch would leave nothing out.
+        (slice_a_null, "triage-b1.toml sets .* exclude_artefacts, but null has no artefact bins"),
+        (lose_the_nulls_bins, "null has no artefacts.parquet"),
+        (
+            change_the_bins_read,
+            "20261120T000000Z-longsearch-abc-1/artefacts.parquet is not the artefact file null read",
+        ),
+    ],
+)
+def test_threshold_refuses_artefact_bins_it_cannot_trust_with_the_switch_on(
+    tmp_path, monkeypatch, make, message
+):
+    argv = make(tmp_path, monkeypatch)
+    monkeypatch.setattr(threshold_module, "leo_flux", lambda *a, **k: pytest.fail("judged"))
+    with pytest.raises(SystemExit, match=message):
+        main(argv)
+    assert no_threshold_run(tmp_path)
+
+
+def clean_tree(monkeypatch) -> None:
+    """A production run needs a clean tree; the checkout under test may not be one."""
+    monkeypatch.setattr(
+        provenance_module,
+        "git_state",
+        lambda root: {"commit": "abc1234" + "0" * 33, "dirty_paths": []},
+    )
+
+
+def production_null(argv: list[str], tmp_path, change=None) -> list[str]:
+    """The null behind `argv` made a production run, with `change` applied to its provenance; the
+    production threshold's command line."""
+
+    def edit(p):
+        p["production"] = True
+        if change:
+            change(p)
+
+    path = tmp_path / "null" / "provenance.json"
+    provenance = json.loads(path.read_text())
+    edit(provenance)
+    path.write_text(json.dumps(provenance))
+    return [*argv, "--production"]
+
+
+def passing_leo(monkeypatch) -> None:
+    passing = fake_leo(lambda star, eph: (LeoOutcome("PC"), "planet candidate"))
+    monkeypatch.setattr(threshold_module, "leo_flux", passing)
+
+
+@pytest.mark.parametrize(
+    ("source", "change", "message"),
+    [
+        (None, lambda p: p.update(production=False), "null is not a production null"),
+        (None, lambda p: p.update(production=None), "null is not a production null"),
+        (
+            None,
+            lambda p: p.update(sample={"n": 500, "seed": 20261117}),
+            "null searched only a --sample of the targets",
+        ),
+        (
+            "20261120T000000Z-longsearch-abc-1",
+            None,
+            "null took its artefact bins from 20261120T000000Z-longsearch-abc-1",
+        ),
+    ],
+)
+def test_a_production_threshold_refuses_a_null_that_is_not_a_production_null_of_every_star(
+    tmp_path, monkeypatch, source, change, message
+):
+    argv = production_null(switched_null(tmp_path, monkeypatch, source=source), tmp_path, change)
+    clean_tree(monkeypatch)
+    monkeypatch.setattr(threshold_module, "leo_flux", lambda *a, **k: pytest.fail("judged"))
+    with pytest.raises(SystemExit, match=message):
+        main(argv)
+    assert no_threshold_run(tmp_path)
+
+
+def test_a_production_threshold_takes_a_production_null_with_its_own_bins(tmp_path, monkeypatch):
+    argv = production_null(switched_null(tmp_path, monkeypatch), tmp_path)
+    clean_tree(monkeypatch)
+    passing_leo(monkeypatch)
+    assert main(argv) == 0
+    run = only_run(tmp_path, "threshold")
+    assert json.loads((run / "provenance.json").read_text())["production"] is True
+
+
+def test_a_production_threshold_takes_a_production_null_with_no_artefact_bins(
+    tmp_path, monkeypatch
+):
+    # Slice A's null: no artefacts record, and its `sample` absent as in M2's.
+    argv = null_provenance(tmp_path, monkeypatch)
+    save_star(tmp_path, monkeypatch, 5, sectors=(1,), seed=5)
+    null_tables(tmp_path, [5], {5: sha256_file(tmp_path / "data" / "lc" / "5.npz")})
+    argv = production_null(argv, tmp_path)
+    clean_tree(monkeypatch)
+    passing_leo(monkeypatch)
+    assert main(argv) == 0
+    run = only_run(tmp_path, "threshold")
+    assert json.loads((run / "provenance.json").read_text())["production"] is True

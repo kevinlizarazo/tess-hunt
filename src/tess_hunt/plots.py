@@ -154,12 +154,25 @@ def transits(lc: LightCurve, eph: Ephemeris, path: Path) -> Path:
     return _save(fig, path)
 
 
+def _exposure(lc: LightCurve) -> float:
+    """The exposure most of the light curve's cadences share, in days."""
+    exposures, counts = np.unique(lc.exposure_days(), return_counts=True)
+    return float(exposures[counts.argmax()])
+
+
 @_styled
 def folds(
-    lc: LightCurve, eph: Ephemeris, families: dict, path: Path, season_gap_days: float
+    lc: LightCurve,
+    eph: Ephemeris,
+    families: dict,
+    path: Path,
+    season_gap_days: float,
+    model: dict[float, tuple[np.ndarray, np.ndarray]] | None = None,
 ) -> Path:
     """The fold in each season (as the held-out check splits them) and each product family (vet-v3's
-    `[families]`): one row per family, one column per season."""
+    `[families]`): one row per family, one column per season. `model` maps an exposure in days to a transit model,
+    hours from mid-transit and flux, fitted to the fit's family (`families["fit"]`); each of that family's panels with
+    data draws the one for the exposure most of its cadences share over its bins."""
     title = f"TIC {lc.tic}: fold per family and season"
     lc = _finite(lc)
     if not len(lc.time):
@@ -183,6 +196,11 @@ def folds(
                 ax.text(0.5, 0.5, "No data", ha="center", va="center", transform=ax.transAxes)
                 continue
             _fold_panel(ax, part, eph)
+            # Not over another family's panels: QLP's depths read shallower on crowded stars (decision 0023), and the
+            # figure couldn't say why the curve missed them.
+            if model is not None and name == families["fit"]:
+                hours, flux = model[_exposure(part)]
+                ax.plot(hours, _ppm(flux), color="C3", lw=1)
     axes[0, 0].set_ylim(*_ylim(_ppm(lc.flux[near])))
     fig.supxlabel("Time from mid-transit (h)")
     fig.supylabel("Relative flux (ppm)")

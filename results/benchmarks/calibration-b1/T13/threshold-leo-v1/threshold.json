@@ -1,0 +1,583 @@
+{
+  "evaluated": 12,
+  "excluded": 1,
+  "excluded_host_signals": 21,
+  "excluded_host_stars": 32,
+  "expected_false_alarms": 1.0341261633919339,
+  "floor_used": true,
+  "highest_judged_pass_sde": null,
+  "n_null_stars": 967,
+  "n_sample": 1000,
+  "null_run": "20261210T034853Z-longsearch-87250e0-f454",
+  "rule": "null_max_after_leo_fa",
+  "search_code_sha256": "6afe740583ff1ceaf767282a83de4925040b8e712970f7ebc3de0a632e651881",
+  "search_criteria_sha256": "dbb850dfd576079087a68e9a620fe0036cffa56ceeede405be231d8bd9581341",
+  "snapshot": "2026-10-13T163454Z",
+  "threshold": 7.0,
+  "threshold_row": null,
+  "threshold_row_own_transits": null,
+  "threshold_row_unjudged": null,
+  "top": [
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.2801437612917566,
+      "depth_snr": 26.366498787497704,
+      "dip_sectors": [
+        93,
+        101,
+        100
+      ],
+      "dip_t": [
+        3839.630862805549,
+        4104.177878589987,
+        4170.301395361553
+      ],
+      "disposition": "FA",
+      "duration": 0.4166666666666667,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "invalid_transits",
+        "non_unique",
+        "chases",
+        "unphysical_duration",
+        "data_gapped"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 534,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 66.12791847673023,
+      "rank": 1,
+      "sde": 26.366498787497704,
+      "t0": 3839.6529568221717,
+      "tic": 306806636,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.167747168665609,
+      "depth_snr": 20.46535308750891,
+      "dip_sectors": [
+        90,
+        100,
+        37
+      ],
+      "dip_t": [
+        2294.0027979886872,
+        3762.9418145003074,
+        4047.340716174898
+      ],
+      "disposition": "FA",
+      "duration": 0.4166666666666667,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "invalid_transits",
+        "non_unique",
+        "chases",
+        "dmm",
+        "unphysical_duration",
+        "data_gapped"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 419,
+        "overlap": 0.2911694510739857,
+        "period": 79.7118688215007,
+        "reason": "",
+        "sde": 22.242866277875915
+      },
+      "passes_fa": false,
+      "period": 47.37753997095019,
+      "rank": 1,
+      "sde": 20.46535308750891,
+      "t0": 2294.2042035464265,
+      "tic": 940147672,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.0015635396205082432,
+      "depth_snr": 8.942878658222762,
+      "dip_sectors": [
+        65,
+        101,
+        64
+      ],
+      "dip_t": [
+        1624.2361005042187,
+        3044.4665984071744,
+        4082.2004509222984
+      ],
+      "disposition": "FA",
+      "duration": 0.4166666666666667,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "non_unique",
+        "chases",
+        "unphysical_duration"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 571,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 54.62247790157185,
+      "rank": 1,
+      "sde": 8.942878658222762,
+      "t0": 1624.2357396073635,
+      "tic": 406381254,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.003991055813645985,
+      "depth_snr": 8.384288044254143,
+      "dip_sectors": [
+        69,
+        3,
+        68
+      ],
+      "dip_t": [
+        1359.9178497814817,
+        2113.7950546112347,
+        3202.4726494641195
+      ],
+      "disposition": "FA",
+      "duration": 0.5416666666666666,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "weak",
+        "invalid_transits",
+        "non_unique",
+        "chases",
+        "unphysical_duration",
+        "chi"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 543,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 83.74031270669778,
+      "rank": 1,
+      "sde": 7.848997774976838,
+      "t0": 1360.0786199830682,
+      "tic": 220572068,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.0002013160549101622,
+      "depth_snr": 7.44425890740157,
+      "dip_sectors": [
+        99,
+        12,
+        38
+      ],
+      "dip_t": [
+        2341.148531852922,
+        3069.742016055989,
+        4071.8855793048015
+      ],
+      "disposition": "FA",
+      "duration": 0.3333333333333333,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "weak",
+        "invalid_transits",
+        "non_unique",
+        "chases",
+        "unphysical_duration",
+        "chi",
+        "data_gapped"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 575,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 91.09551459880434,
+      "rank": 1,
+      "sde": 7.195200108174586,
+      "t0": 2341.0657443486657,
+      "tic": 325827300,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.00582064278647709,
+      "depth_snr": 6.8719940314193,
+      "dip_sectors": [
+        68,
+        96,
+        1
+      ],
+      "dip_t": [
+        1360.149611549914,
+        3168.972107306677,
+        4159.535015136298
+      ],
+      "disposition": "FA",
+      "duration": 0.25,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "weak",
+        "invalid_transits",
+        "non_unique",
+        "chases",
+        "unphysical_duration",
+        "chi"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 659,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 43.06708477894844,
+      "rank": 1,
+      "sde": 6.985129930625704,
+      "t0": 1360.1595542151356,
+      "tic": 316913332,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.0004965349624458331,
+      "depth_snr": 6.499272390223592,
+      "dip_sectors": [
+        30,
+        28,
+        2
+      ],
+      "dip_t": [
+        1647.810154991617,
+        3685.1090228688468,
+        3899.490156396816
+      ],
+      "disposition": "FA",
+      "duration": 0.8333333333333334,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "weak",
+        "invalid_transits",
+        "non_unique",
+        "dmm",
+        "single_event",
+        "chi",
+        "data_gapped"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 5268,
+        "overlap": 0.0,
+        "period": 338.287533908447,
+        "reason": "",
+        "sde": 8.0590168871357
+      },
+      "passes_fa": false,
+      "period": 107.23359433775741,
+      "rank": 1,
+      "sde": 6.141882675207155,
+      "t0": 1647.6885202489946,
+      "tic": 279157429,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 8.976546367282833e-05,
+      "depth_snr": 5.928973589887339,
+      "dip_sectors": [
+        67,
+        61,
+        1
+      ],
+      "dip_t": [
+        1456.3691973171278,
+        1607.8044310238254,
+        3120.5988511432156
+      ],
+      "disposition": "FA",
+      "duration": 0.8333333333333334,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "non_unique",
+        "unphysical_duration",
+        "chi"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 3765,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 151.29976794653345,
+      "rank": 1,
+      "sde": 5.914675260102094,
+      "t0": 1456.3917547085891,
+      "tic": 167207589,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [
+        54.61519194426705,
+        61.43271593730043,
+        70.21953249977192,
+        81.92070458306725,
+        98.2948454996807,
+        122.86543187460086,
+        163.8414091661345,
+        245.76211374920172,
+        491.52422749840343
+      ],
+      "control": false,
+      "depth": 9.692165818653358e-05,
+      "depth_snr": 6.0212452613301775,
+      "dip_sectors": [
+        63,
+        95,
+        89
+      ],
+      "dip_t": [
+        1505.187381651783,
+        2979.906757183025,
+        3962.7875629957957
+      ],
+      "disposition": "FA",
+      "duration": 0.6666666666666666,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "weak",
+        "invalid_transits",
+        "non_unique",
+        "unphysical_duration",
+        "chi"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 8954,
+        "overlap": 0.0,
+        "period": 344.1843957784093,
+        "reason": "",
+        "sde": 7.433709601375069
+      },
+      "passes_fa": false,
+      "period": 49.14617274984035,
+      "rank": 1,
+      "sde": 5.667414088175416,
+      "t0": 1505.3959606144585,
+      "tic": 260266504,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.0006964799564811828,
+      "depth_snr": 5.609710301932986,
+      "dip_sectors": [
+        101,
+        67,
+        13
+      ],
+      "dip_t": [
+        1330.6037075491622,
+        2044.1248362021895,
+        3142.1082014513395
+      ],
+      "disposition": "FA",
+      "duration": 0.4166666666666667,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "invalid_transits",
+        "non_unique",
+        "chases",
+        "dmm",
+        "single_event",
+        "unphysical_duration",
+        "chi"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 1140,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 54.89214710427365,
+      "rank": 1,
+      "sde": 4.9765585275132445,
+      "t0": 1330.5993261353678,
+      "tic": 278632589,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.0001865780887717631,
+      "depth_snr": 4.225372246868432,
+      "dip_sectors": [
+        34,
+        37,
+        31
+      ],
+      "dip_t": [
+        1501.057026834266,
+        1603.2533526742739,
+        3900.9073672533646
+      ],
+      "disposition": "FA",
+      "duration": 0.1875,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "weak",
+        "invalid_transits",
+        "non_unique",
+        "bad_fit",
+        "chi"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 899,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 51.06110704209374,
+      "rank": 1,
+      "sde": 4.048509968194319,
+      "t0": 1501.074500566437,
+      "tic": 150324787,
+      "unknown": [],
+      "why_unjudged": ""
+    },
+    {
+      "aliases": [],
+      "control": false,
+      "depth": 0.0004485761116940768,
+      "depth_snr": 5.380110418370026,
+      "dip_sectors": [
+        68,
+        97,
+        35
+      ],
+      "dip_t": [
+        2078.346018665356,
+        2237.8887951948814,
+        3725.500393388598
+      ],
+      "disposition": "FA",
+      "duration": 0.3333333333333333,
+      "engine": "dips-v1",
+      "excluded_by": "",
+      "fa_failed": [
+        "weak",
+        "invalid_transits",
+        "non_unique",
+        "dmm",
+        "bad_fit",
+        "chi"
+      ],
+      "judged": true,
+      "n_transits": 3,
+      "own_transits": {
+        "built": false,
+        "n_cadences": 3255,
+        "overlap": 0.0,
+        "period": null,
+        "reason": "the unscrambled search found no signal",
+        "sde": null
+      },
+      "passes_fa": false,
+      "period": 53.127768809602806,
+      "rank": 1,
+      "sde": 3.8358473694156308,
+      "t0": 2078.46368924078,
+      "tic": 260165092,
+      "unknown": [
+        "asymmetric"
+      ],
+      "why_unjudged": ""
+    }
+  ],
+  "unjudged": 0,
+  "unjudged_above_judged_pass": 0,
+  "why_no_judged_pass": "no judged pass among 12 evaluated"
+}

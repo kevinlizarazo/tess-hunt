@@ -1,0 +1,9 @@
+toi,tic,period,required,recovered,alias,found_period,sde,rank,masked_periods,judged,judged_reason,t0,duration,depth,novelty,novelty_category,novelty_reason,leo_flux,leo_disposition,leo_reason,fa_failed,fp_failed,unknown
+NGTS-34 b,147277741,43.12655,True,True,False,43.126849650548266,13.074173040135058,1,,ok,,1549.6574972785234,0.125,0.0005475122773174477,fail,known,matches NGTS-34 b,fail,FA,FA: non_unique,non_unique,,
+4189.01,7422496,46.9622,True,True,False,46.96111876738036,19.153534804118298,1,9.8991,ok,,1470.3783160419414,0.1875,0.0006337579303316473,fail,known,matches TOI-4189.01,fail,FA,FA: invalid_transits,invalid_transits,,
+HD 22946 d,100990000,47.42489,True,True,False,47.42441647907045,14.007311509206136,1,"4.0403, 4.0403, 9.57308, 9.57308",ok,,1425.1882525684498,0.1875,0.0004590309823084146,fail,known,matches CTOI-100990000.03,pass,PC,planet candidate at flux level,,,
+707.01,167342439,52.79918,True,True,False,52.799249561257376,21.425562808597434,1,17.4757,ok,,1398.3233559759647,0.25,0.0005329847460426911,fail,known,matches TOI-707.01,pass,PC,planet candidate at flux level,,,
+201.01,350618622,52.9786,True,True,False,52.9787521277965,223.81339619573532,1,"5.84889, 5.84924, 2890",ok,,2064.770792854771,0.125,0.006106969038066004,fail,known,matches TOI-201.01,pass,PC,planet candidate at flux level,,,
+282.01,29781292,55.99712,True,True,False,55.99528846190341,39.13074556389484,1,"22.891, 22.8911, 31.3231, 84.2608, 84.2899",ok,,3017.170041458732,0.25,0.0005765103859861902,fail,known,matches TOI-282.01,pass,PC,planet candidate at flux level,,,
+282.03,29781292,84.2899,False,False,True,252.76420068709544,11.17336759637885,2,,,,,,,,,,,,,,,
+1221.01,349095149,91.68278,True,True,False,91.68125449079568,21.3768346934204,1,,ok,,1404.1846744874078,0.3333333333333333,0.0005829842193815264,fail,known,matches TOI-1221.01,pass,PC,planet candidate at flux level,,,

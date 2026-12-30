@@ -29,6 +29,22 @@ exits non-zero if any required planet is missed.
 
 Times in the CSV are BTJD (BJD_TDB - 2457000); durations are in days.
 
+## Long-period known planets
+
+`known_long_planets.csv` holds slice B's positive controls: the eight known planets past 40 d on sample stars with
+three or more transits on data, which a longsearch run reads with `--controls`. [Decision
+0045](../docs/decisions/0045-slice-b-calibrated-values.md) gives the rule for `required` and the maintainer's three
+changes to it (HD 28109 d on 2026-12-09, NGTS-34 b and HD 22946 d at 2de7331). It is a control input, not a criterion.
+
+Two scripts wrote it on 2026-11-17: `build_controls.py` measured each planet on the light curve the search reads and
+wrote a draft, and `finalize_controls.py` kept the file's columns and wrote the hosts' rows of the targets table, the
+file `--control-targets` reads. They ran outside the repository with absolute paths. The committed copies take the
+catalog snapshot, the targets table and their output files as arguments, read `criteria/search-b1.toml` from the
+repository root, where `build_controls.py` read the same file from another checkout, and change nothing else. Run
+again on 2026-12-21, they wrote the same draft and the same file, byte for byte, as the file before the 2026-12-09
+change. The transit counts (`n_transits`, `n_transits_trusted`) count a transit with two 30-min bins in its duration,
+not by `min_coverage`; nothing reads them.
+
 ## Eclipsing-binary control
 
 `eb_control.csv` holds the real-data negative control for the vetting checks: a known eclipsing binary that a vet run
@@ -108,6 +124,15 @@ The scripts behind the loose evidence files under `results/`. Each runs from the
 - `short_period_variables.py`: the stars whose signals sit at simple ratios of one period under 5 days and that
   LEO-Vetter rejected as non-unique or sinusoidal, and the injection recovery on them against the rest,
   `results/benchmarks/short-period-variables-2026-10-17.txt`.
+- `longsearch_calibration.py`: one calibration trial's tables for slice B's search values (M6's Task 5, decision
+  0045): injection recovery by period and radius, the controls' recovery, the scrambled run's false groups, the dips
+  the artefact rule dropped, seconds per star and red-noise factors, in `results/benchmarks/calibration-b1/`. It
+  refuses an unscrambled run that grouped dips, other than the controls run, and a set that holds TIC 410399327. Not
+  a production tool.
+- `leo_look.py`: why LEO-Vetter's flux tests fail planets injected into slice A, and what a narrower held-out width
+  does to them, from a triage completeness run's injections replayed and judged again (M6's Task 8, decision 0046),
+  `results/benchmarks/leo-look-2026-12-16.md`. It stops unless every replay matches the run, and runs nothing on the
+  sample's own signals.
 
 `sector-structure-2026-10-13.txt` and `pixel-timing-2026-10-14.txt` were written before the scripts printed their
 one-line header (sample, seed and gap threshold; the in-transit rule); apart from that header, the committed scripts

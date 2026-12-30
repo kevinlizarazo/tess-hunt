@@ -5,9 +5,9 @@ not a confirmed planet, until other observers confirm it.
 
 ## Results
 
-The search covered 30,195 Sun-like dwarfs in the southern ecliptic hemisphere. Of its 2,993 signals above the
-detection threshold, triage shortlisted 9, and 5 more were added from signals whose only catalog match was a SPOC
-threshold-crossing event or an ExoMiner row. All 14 have been vetted:
+Slice A, the search for periodic dips from 1 to 40 days, covered 30,195 Sun-like dwarfs in the southern ecliptic
+hemisphere. Of its 2,993 signals above the detection threshold, triage shortlisted 9, and 5 more were added from
+signals whose only catalog match was a SPOC threshold-crossing event or an ExoMiner row. All 14 have been vetted:
 
 - **Passed:** none.
 - **Killed:** 4. One is an eclipsing binary, one was already published, one was found at the wrong period, and one
@@ -23,14 +23,28 @@ Their transit predictions, and the test that will judge each one, were preregist
 ([doi:10.5281/zenodo.23745923](https://doi.org/10.5281/zenodo.23745923)), before those sectors start:
 [results/predictions/](results/predictions/README.md). A request for 2-minute cadence on one of them,
 TIC 241522065, went to the TESS office the same day: [results/ddt/241522065-1/](results/ddt/241522065-1/proposal.md).
+The TESS DDT office approved it on 2026-11-15, for 2-minute data on the star in Sectors 112 to 114
+([approval.toml](results/ddt/241522065-1/approval.toml)).
+
+Slice B searched the same stars for three or more transits from 40 to 500 days
+([decision 0044](docs/decisions/0044-slice-b-three-transits.md)). Of its 333 signals at or above its detection
+threshold, 16.99 in its own statistic, triage shortlisted one, 342784073-b1, which has not been vetted yet. Slice B
+also lists pairs of dips that could be two transits of one planet, in two lists
+[results/README.md](results/README.md#triage) describes; none of them is vetted, and none is a candidate.
+
+Slice A's triage ran again with a narrower LEO-Vetter setting, at a threshold of SDE 20.85
+([decision 0046](docs/decisions/0046-leo-vetter-held-out-width.md)). It adds three signals to be vetted next:
+469810663-1, shortlisted, and 293099715-1 and 381840503-2, whose only catalog match is a SPOC threshold-crossing event
+or an ExoMiner row and which now pass LEO-Vetter.
 
 ## How it works
 
 1. **Targets.** Stars from the TESS Input Catalog with a Gaia DR3 dwarf cut: 5300 to 6500 K, TESS magnitude 10.5 or
    brighter, observed in at least four sectors including at least one of Sectors 97 to 107.
-2. **Search.** Periodic dips between 1 and 40 days in the SPOC, TESS-SPOC and QLP light curves. A search of the same
-   light curves scrambled sets the detection threshold, and known planets from the TOI catalog run alongside as
-   positive controls.
+2. **Search.** Two searches of the SPOC, TESS-SPOC and QLP light curves: slice A for periodic dips between 1 and 40
+   days, and slice B for three or more single dips that fall on one period from 40 to 500 days. For each, a search of
+   the same light curves scrambled sets the detection threshold, and known planets run alongside as positive
+   controls.
 3. **Triage.** Each signal above the threshold is checked for novelty against published catalogs and with
    LEO-Vetter's flux tests. Those that pass both get a pixel centroid check, and those that pass it are shortlisted.
 4. **Vetting.** Each shortlisted signal gets the light-curve checks, a held-out season test (a fit that never saw one
@@ -60,7 +74,8 @@ The code and documents are written with Claude, Anthropic's AI model, under the 
 - `results/`: everything published; [results/README.md](results/README.md) describes each file
   - `benchmarks/`: the runs that set and test the method: the detection threshold, positive controls,
     injection-recovery, completeness and the checks' controls
-  - `triage/`: the triage run and its shortlist
+  - `triage/`: the triage runs and their shortlists; [results/README.md](results/README.md#triage) says which run is
+    which
   - `vetting/`: one record per vetted signal
   - `catalogs/`: the manifest of the catalog snapshot the novelty check used
   - `predictions/`: preregistered transit predictions for held signals, one package per Zenodo deposit, listed with

@@ -5,8 +5,10 @@ Amended for M2 from the M2 design of 2026-10-12 (kept outside the repository): s
 6.1, 6.2, 7 and 8. Amended for M3 from the M3 design of 2026-10-16 (kept outside the repository) and M3's decisions:
 sections 4.1, 5.2, 5.4, 5.7, 5.8, 6, 6.2, 7 and 8. Amended for M4 from the M4 design of 2026-10-27 (kept outside the
 repository) and M4's decisions: sections 1.1, 4.1, 7, 8 and 9. Amended for M5 on 2026-11-02 and 2026-11-05 from the
-M5 design of 2026-10-30 (kept outside the repository) and M5's decisions: sections 1.1, 3, 4.1, 6.1, 7, 8 and 9. Each
-changed rule links its decision record in [docs/decisions/](decisions/).
+M5 design of 2026-10-30 (kept outside the repository) and M5's decisions: sections 1.1, 3, 4.1, 6.1, 7, 8 and 9.
+Amended for M6 on 2026-12-16, 2026-12-17 and 2026-12-21 from the M6 design of 2026-11-12, amended 2026-11-15 (kept
+outside the repository), and M6's decisions: sections 1, 1.1, 2, 3, 4.1, 5.2, 5.4, 5.6, 6.2, 7, 8 and 9. Each changed
+rule links its decision record in [docs/decisions/](decisions/).
 Repo: `kevinlizarazo/tess-hunt` (public since 2026-10-28).
 
 ## 1. Goal
@@ -17,7 +19,7 @@ researcher can:
 - a vetted candidate with a reproducible dossier
 - a Zenodo preprint and dataset
 - transit times preregistered on Zenodo before TESS looks again
-- a TESS Director's Discretionary Time (DDT) proposal for 2-min data
+- a TESS Director's Discretionary Targets (DDT) proposal for 2-min data
 
 Confirmation (radial velocities, high-resolution imaging) needs other people's telescopes and is out of scope.
 
@@ -42,15 +44,27 @@ Consequences for this design:
 - The endpoint is the Zenodo, preregistration and DDT route, not a CTOI. A signal that passes goes out as a Zenodo
   preprint and dataset rendered from its published record (2026-11-02,
   [0043](decisions/0043-the-preprint-for-a-pass.md)).
-- Methods stay close to published tools in their published configurations (LEO-Vetter, TRICERATOPS). A later RNAAS
-  can then cite them. The search is BLS ([0007](decisions/0007-search-engine.md)).
-- Whether a pipeline assembled from published tools satisfies the RNAAS clause is unknown. ExoFOP support
-  (exofop-support@ipac.caltech.edu) was asked on 2026-10-22 and had not answered by 2026-10-30, so RNAAS eligibility
-  is still unknown. No note is written before it answers.
-- A peer-reviewed paper on the methods could meet that clause. The Journal of Open Source Software (JOSS) is peer
+- Methods stay close to published tools in their published configurations (LEO-Vetter, TRICERATOPS), so a later
+  Research Note with more than one candidate can cite them beside a peer-reviewed methods paper. Slice A's search is
+  BLS ([0007](decisions/0007-search-engine.md)); slice B's groups single dips
+  ([0044](decisions/0044-slice-b-three-transits.md)).
+- ExoFOP support answered on 2026-11-18: a Research Note no longer takes a single object found by an open-source
+  search, a note with more than one candidate could try, and a CTOI needs either a Research Note that cites
+  methodology already peer reviewed or a peer-reviewed paper. ExoFOP's candidate help page says the same of notes
+  that use "open data and standard, open source, tools to find transits" [R4]. One passed signal goes out as the
+  Zenodo preprint only; a Research Note waits for more than one candidate and a peer-reviewed methods paper to
+  cite.
+- A peer-reviewed paper on the methods could meet the RNAAS clause. The Journal of Open Source Software (JOSS) is peer
   reviewed and online, and allows generative AI with a disclosure, but takes a repository only once it has "been
   public for more than six months prior to submission" (JOSS's pages, read 2026-10-30, section 9). tess-hunt went
-  public on 2026-10-28, so a JOSS submission comes no earlier than 2027-04-29 (2026-11-02).
+  public on 2026-10-28, so a JOSS submission comes no earlier than 2027-04-29 (2026-11-02). A JOSS paper on the
+  pipeline is the way to the peer-reviewed methods a Research Note and a CTOI need, and JOSS's submissions "should
+  demonstrate the irreplaceable human contributions" (JOSS's pages, read 2026-10-30).
+- The TESS DDT office, which approved 2-min data for TIC 241522065 on 2026-11-15 (section 4.1, publish), asks that a
+  paper using them acknowledge the TESS mission and its DDT program, and the AI used in the proposal and the data
+  analysis with its version and vendor ([approval.toml](../results/ddt/241522065-1/approval.toml)). Every paper's Use
+  of LLMs paragraph names Claude Opus 5.5 by Anthropic, used through Claude Code, for the code, the DDT proposal, the
+  paper's text and the reviews it quotes (2026-11-15, [0043](decisions/0043-the-preprint-for-a-pass.md)).
 - If the TOI team lists a signal before it passes, there is no CTOI to upload, and the preprint records that
   tess-hunt's public claim came first (2026-11-02, [0042](decisions/0042-listings-after-our-claim.md)).
 
@@ -59,7 +73,7 @@ Consequences for this design:
 | Topic | Decision |
 |---|---|
 | Ambition | As far as Pavel: dossier, Zenodo preprint, preregistered predictions, DDT proposal |
-| Search slice | A (bright Sun-like dwarfs on the newest sectors) first; B (long-period duo/tri-transits) later as a second search mode |
+| Search slice | A (bright Sun-like dwarfs on the newest sectors) first; B (long-period duo/tri-transits) later as a second search mode. M6: B is 3+ transits from 40 d, pairs listed unvetted ([0044](decisions/0044-slice-b-three-transits.md)) |
 | Owner | `kevinlizarazo` personal account, public since 2026-10-28 |
 | Licenses | Code MIT, results CC BY 4.0, copyright "Kevin Lizarazo"; `CITATION.cff` carries the same name |
 | Commit email | Repo-local GitHub noreply address; global git config untouched |
@@ -96,9 +110,40 @@ Costs and risks:
 - **Yield:** eumemic found about 2 candidates per 1,000 bright K/M dwarfs [L4]. Slice A will yield fewer
   (estimate, not sourced).
 
-Slice B (later, M6): duo- and tri-transits with P >~ 20 d on the same stars. It combines Cycles 1 and 3 with
-Year 8's sixteen consecutive southern sectors [L25][L30]. Nearly every automated search needs 2-3 transits or caps
-the period.
+Slice B (M6, 2026-11-12, [0044](decisions/0044-slice-b-three-transits.md)): signals of three or more transits from
+40 d up, on the same stars and light curves. It combines Cycles 1 and 3 with Year 8's sixteen consecutive southern
+sectors [L25][L30]. BLS's SDE doesn't detect them: run unchanged on TIC 410399327's light curve from 40 to 300 d, it
+put the 69.88 d period of that star's transits, at depth SNR 18.2 on five transits, at rank 2,911 of 33,518 periods.
+So slice B finds single dips first and then the periods they share, as published two-transit searches do (Hawthorn et
+al. 2024 [L25]; Montalto et al. 2020, section 9). The numbers in these slice B paragraphs are 0044's, from the M6
+design's probes.
+
+Pairs of dips are listed, never searched for a pass:
+- a scramble moves each orbit's cadences intact, so it doesn't break a pair of real transits, and the null can't set
+  a threshold for pairs;
+- LEO-Vetter fails any signal with fewer than three valid transits (`invalid_transits` in its 1.2.0 code [T10]);
+- TESS alone settles almost no two-transit period: none of 395 simulated Year 1 plus Year 3 pairs (Cooke et al. 2021,
+  section 9), and 1 of 85 candidates [L25];
+- TESS has almost no sector left that could test one. tess-point 0.9.5.post1, whose pointing table ends at Sector 134,
+  places 1,430 of 3,000 random sample stars (47.7%) in some sector from 108 to 134, a median of 2 sectors each, and
+  none first later than S116. A prediction is fixed on Zenodo only 45 days after publishing (section 4.1, publish), so
+  a pair found in December 2026 could be preregistered for S114 at best.
+
+A later decision may take a pair up if TESS schedules a sector that could test it, with data the test could use.
+
+The share of planets that show three transits falls fast with period, and from 100 d up more show exactly two. On
+2,000 random stars of M2's production search (median 6 sectors, median baseline 2,554 d), the share of planets at a
+random phase with transits on data:
+
+| Period (d) | 2 or more | exactly 2 | 3 or more |
+|---|---|---|---|
+| 45 | 0.888 | 0.237 | 0.651 |
+| 70 | 0.671 | 0.327 | 0.344 |
+| 100 | 0.444 | 0.272 | 0.173 |
+| 150 | 0.307 | 0.176 | 0.131 |
+| 200 | 0.193 | 0.116 | 0.077 |
+| 300 | 0.124 | 0.072 | 0.052 |
+| 500 | 0.073 | 0.056 | 0.017 |
 
 ## 4. Pipeline
 
@@ -113,6 +158,7 @@ from a run directory and writes its own.
 | `fetch` | Target table | Per-star slim light curves plus a manifest |
 | `detrend` | Slim light curves | Detrended, quality-masked light curves, known transits masked |
 | `search` | Detrended light curves | Up to 3 signals per star with SDE/SNR, period, epoch, depth, duration, transit count |
+| `longsearch` | Slim light curves | Slice B: single dips, up to 3 signals per star of 3+ dips from 40 d, and pairs |
 | `triage` | Signals | Shortlist after the null-calibrated threshold, novelty check, LEO-Vetter and pixel vetting |
 | `vet` | Shortlist | One dossier per signal: fit, checks, plots, pass/fail/inconclusive per check |
 | `publish` | Held signals, or a passed candidate | Predictions and a DDT draft; for a pass, the Zenodo preprint too |
@@ -191,6 +237,35 @@ from a run directory and writes its own.
 - Budget: in the typical-star injection run, each search of a random production target took a median of 38 s
   ([summary.md](../results/benchmarks/20261015T131443Z-benchmark-inject-fe29585-8496/summary.md)).
 
+**longsearch** (slice B, M6; [0044](decisions/0044-slice-b-three-transits.md) says how it finds signals,
+[0045](decisions/0045-slice-b-calibrated-values.md) sets its values)
+- Criteria: [`criteria/search-b1.toml`](../criteria/search-b1.toml). Its `[sample]`, `[fetch]`, `[null]` and
+  `[match]` are search-v2's; its `[detrend]` window, `[search]`, `[artefacts]` and `[benchmark]` are slice B's, each
+  value with the measurement it rests on in 0045.
+- Stars: sample A's, with the light curves M2's search read. A star whose cached light curve's sha256 differs from
+  the one M2's search recorded, or for which M2's search recorded none, is refused (`lc_changed`), not searched.
+- Two passes, since the artefact rule needs every star's dips. First, each star's single dips on the detrended light
+  curve binned to 30 minutes: boxes of each trial duration, each dip's depth over its red-noise error at least
+  `dip_snr_min`. Then dips that more stars on one camera and sector share at one time than chance allows are dropped
+  as artefacts, and their boxes leave the data. The rule reads each cadence's real time, in a null too.
+- Per star, groups of three or more dips that fall on one period from 40 d up to `period_max_days`, agree in depth and
+  keep within the timing tolerance. A period that predicts a dip where the data are flat is vetoed (the data veto). A
+  group takes the shortest period the data allow, and the longer periods of the same dips are its `aliases`; a group
+  at a multiple of a shorter train of the star's own dips is dropped. Durations keep to
+  [0008](decisions/0008-search-fix.md)'s bound. A period under 40 d is slice A's.
+- The statistic, the combined depth over its red-noise error at the refined ephemeris, fills the `sde` column, so the
+  threshold and triage read it as they read slice A's SDE. Up to 3 signals per star, each group's dips and transits
+  masked before the next, stopping after one below `continue_sde`, which production takes from slice B's null
+  threshold (section 5.4).
+- Pairs of dips no signal took, which agree in depth and keep an alias (the gap over n) through the data veto and the
+  duration bound, are kept for the two-transit lists (triage below).
+- Each star records its dips, the dips dropped as artefacts, the groups tried, vetoed and dropped as multiples, the
+  strongest group's statistic, and whether it had more dips than `max_dips`, the most that enter grouping.
+- Signals are named `<tic>-b<rank>`, so slice B's names never collide with slice A's `<tic>-<rank>`.
+- Budget: the production search took 3 h 7 min on 16 workers
+  ([provenance.json](../results/benchmarks/20261214T184706Z-longsearch-2de7331-3ff6/provenance.json),
+  `started_at` and `ended_at`).
+
 **triage**
 - **Threshold:** detection threshold from our own null (section 5.4). Triage takes the sample signals at or above it.
   It refuses a search run whose positive controls failed (section 5.6), whose search criteria or search code differ
@@ -227,12 +302,38 @@ from a run directory and writes its own.
   Its input is the native-cadence light curve, re-detrended with the signal's transits held out of the trend and the
   star's other signals and known objects dropped. A test whose comparison reads a missing or non-finite metric, or a
   missing stellar value, makes the outcome inconclusive ([0012](decisions/0012-leo-vetter-configuration.md)).
+  From M6, slice A's triage reads [`criteria/triage-v2.toml`](../criteria/triage-v2.toml): triage-v1 with the width
+  held out of that re-detrend's trend at 1.0 transit durations instead of 2.0, which the maintainer accepted on
+  2026-12-16 on injections and controls only. Its threshold is SDE 20.85, so slice A's production search ran again
+  at it before triage-v2's run; the signals that run adds go to M7 with slice B's shortlist
+  ([0046](decisions/0046-leo-vetter-held-out-width.md)).
 - **Pixels:** for signals that pass novelty and the flux tests, LEO-Vetter's pixel vetting: transit-diffImage
   difference-image centroids on the latest five sectors with data. The published rule makes a signal a false positive
   when the best-quality sector's offset exceeds 15". TESS pixels are 21". NaN, no usable sector or an exception is
   inconclusive ([0012](decisions/0012-leo-vetter-configuration.md)).
 - **Shortlist:** a novelty pass, a flux-level planet candidate and a pixel pass. Only explicit passes advance (section
   5.1).
+- **Slice B** (M6, [0045](decisions/0045-slice-b-calibrated-values.md)): the same steps on a `longsearch` run, under
+  [`criteria/triage-b1.toml`](../criteria/triage-b1.toml), with the same refusals: failed controls, criteria or search
+  code that differ from the null's (the hash covers the `longsearch` stage's own modules and the shared ones it runs),
+  a continuation threshold below the null's, and a threshold run under other LEO-Vetter code. triage-b1 is triage-v1
+  with three changes, each recorded in 0045 with its measurement. Novelty's harmonics add 1/n for n from 4 to 46, so a
+  catalog row listed at the gap between two of our transits matches. LEO-Vetter's `rubble` is 0.5, not 0.75, since a
+  planet with three transits fails `invalid_transits` when one is dropped. LEO-Vetter's input leaves out the cadences
+  in the search's flagged artefact bins (`exclude_artefacts`, the maintainer's yes of 2026-12-14). The published
+  tables add each signal's name, its dips' times and sectors, its `aliases`, and `n_transits_trusted`, the dips
+  outside timing-suspect sectors, which vet-v3 leaves out.
+- **The two-transit lists** (slice B, [0044](decisions/0044-slice-b-three-transits.md)): the production search's pairs
+  whose combined statistic is at or above slice B's threshold, the positive controls' own rows left out.
+  `two_transit.csv` lists every pair on a star whose listed pairs use at most 5 distinct dips: the two dips' times and
+  depths, the aliases, novelty at each alias, the sectors from vet-v3's `first_sector` on that tess-point places the
+  star in, and each alias's predicted transit times in the sectors `benchmarks/tess_sectors.csv` dates.
+  `two_transit_many_dips.csv` gives each other star one row, since its dips are too many to read as two transits. No
+  row of either is vetted, a candidate or preregistered, and none has a call. The limit of 5 is an exception to the
+  rule that slice B's numbers are chosen only on injections, the positive controls and scrambled light curves
+  (section 5.4): the maintainer set it on 2026-12-15 on the production run's pairs, which the threshold alone left at
+  46,922 on 259 stars ([summary.md](../results/triage/20261215T165710Z-triage-96f28cd-8148/summary.md)). It sets only
+  the published list's size; no detection, vetting or call depends on it.
 
 **vet** (per shortlisted signal, and per second-list row the maintainer promotes)
 - **Masks:** vet-v3 masks only the kinds of known object the search masked (TOI, CTOI and archive planets). Every
@@ -365,13 +466,19 @@ from a run directory and writes its own.
   `leo.py` stay unchanged until every predicted season is judged or 2027-12-31 passes, whichever comes first. The M5
   design froze the check code, and the M5 plan, which the maintainer approved on 2026-10-30, added `criteria/`, the
   search code and `leo.py`. A test may be added. A change to any of them needs its own decision record and the
-  maintainer's yes.
+  maintainer's yes. New criteria files go beside the frozen ones: M6 added `search-b1.toml`, `triage-b1.toml` and
+  `triage-v2.toml`.
 - **The DDT ask for a held signal** ([0039](decisions/0039-ddt-for-held-signals.md)): a held signal may go to it, on
   the maintainer's call each time, when 2-min data would supply its deciding evidence: the transit's shape, or a
   season no public light curve will otherwise cover. A hold on blending does not go. `tess-hunt ddt render` fills the
   proposal from the published record and a dated `facts.toml`. Only 241522065-1 qualifies now; its proposal for S112
   to S114 is committed under [results/ddt/241522065-1/](../results/ddt/241522065-1/), and the maintainer sent it to
-  the TESS DDT program on 2026-10-28.
+  the TESS DDT program on 2026-10-28. The DDT office approved it on 2026-11-15: 2-min data for TIC 241522065 in Sectors
+  112 to 114, which MIT's DDT page lists as program 105 (read 2026-11-16), recorded in
+  [approval.toml](../results/ddt/241522065-1/approval.toml). S112's final 2-min target list holds the star (read
+  2026-11-28, section 9). A paper whose light curve holds one of those sectors at 2-min cadence acknowledges the TESS
+  mission and the program by its number, and `preprint run` refuses it while the number is empty (2026-11-15,
+  [0043](decisions/0043-the-preprint-for-a-pass.md)).
 - For a candidate the maintainer passes:
   - **Preregistration:** predicted transit windows with uncertainties for TESS's upcoming sectors, plus the pass/fail
     rule, deposited on Zenodo before the data exists. Not built: it waits for a pass (2026-11-02,
@@ -436,6 +543,12 @@ Each check ships with a negative-control test on synthetic data that must make i
 | LEO-Vetter flux tests (triage) | A variable; eclipsing binaries (below) |
 | Radius | A deep eclipse with true Rp/R* 0.6 ([0018](decisions/0018-deep-eclipsing-binary-rule.md)) |
 | Positive controls | A run missing a required planet (below) |
+| Slice B: not signals | A single dip; a pair of dips, which is listed with its aliases instead |
+| Slice B: shared artefacts | Dips that twelve stars on one camera share at the same three times |
+| Slice B: the data veto | A period that predicts a dip where the data are flat |
+| Slice B: the shortest period | A 10 d planet, and 3 d and 5 d planets, whose dips line up at multiples past 40 d |
+| Slice B: depth agreement | Dips of mismatched depth |
+| Slice B: positive controls | A run missing a required long-period planet (below) |
 
 Triage's pixel check fails a 16" offset, and the real nearby eclipsing binaries TOI-1175.01 and TOI-1058.01 in
 network tests. LEO-Vetter's flux tests reject a sinusoidal variable as a false alarm. Of two eclipsing binaries
@@ -443,6 +556,20 @@ searched at half their period, they reject a deep one as a false alarm through t
 shallower one as a false positive through odd/even ([0012](decisions/0012-leo-vetter-configuration.md)). A
 production search that misses a required positive control is invalid
 ([0011](decisions/0011-positive-controls-in-production.md)).
+
+Slice B's planted failures are tests in `tests/test_dips.py`, which 0044's Evidence lists
+(`test_a_single_dip_never_becomes_a_signal`, `test_a_pair_is_listed_and_never_a_signal`,
+`test_a_period_that_predicts_a_dip_on_flat_data_is_vetoed`,
+`test_a_short_period_signal_makes_no_group_at_its_multiples`,
+`test_a_short_period_train_makes_no_group_at_its_prime_multiples`, `test_dips_of_mismatched_depth_do_not_group`),
+and in `tests/test_longsearch.py` (`test_a_dip_many_stars_share_is_dropped`). A slice B production search that misses
+a required long-period control is invalid (`test_a_run_missing_a_required_control_is_invalid`), and triage refuses it
+as it refuses slice A's ([0011](decisions/0011-positive-controls-in-production.md)). The required controls are five of
+the eight known long-period planets in [`benchmarks/known_long_planets.csv`](../benchmarks/known_long_planets.csv):
+HD 35843 c, TOI-707 b, TOI-201 b, HD 28109 c and TOI-1221 b. The other three are reported controls, whose miss is a
+warning ([0045](decisions/0045-slice-b-calibrated-values.md)): HD 28109 d (the maintainer, 2026-12-09), whose transit
+times wander by more than the search's timing tolerance, and NGTS-34 b and HD 22946 d (the maintainer, 2026-12-14),
+after the production null set a threshold above their statistics.
 
 vet-v3 passes a planet whose QLP sectors are diluted to 0.6 of its depth, and still fails odd/even on an eclipsing
 binary at twice the period in the PDCSAP family ([0023](decisions/0023-product-families.md)). A flagged QLP sector
@@ -516,6 +643,32 @@ A check without a passing negative-control test is not merged.
   completeness map in period and radius. M2's map for the sample comes from random production targets searched at
   the production threshold:
   [summary.md](../results/benchmarks/20261015T131443Z-benchmark-inject-fe29585-8496/summary.md).
+- **Slice B's values** (M6, [0045](decisions/0045-slice-b-calibrated-values.md)): chosen on planets injected into the
+  light curves of 500 sample stars, the scrambled light curves of 1,000 others and the positive controls, never on
+  the unscrambled sample's groups or pairs, with TIC 410399327 left out of every set. The artefact rule's bins came
+  from a first pass of single dips over the whole sample, 410399327 included, as the production run's first pass
+  does. 0045 gives each value with the measurement it rests on, and the trials' tables are in
+  [calibration-b1/](../results/benchmarks/calibration-b1/README.md). The maintainer accepted 0045 on 2026-12-14,
+  before the null ran. The one number chosen on the unscrambled sample, the two-transit list's limit of 5 dips, sets
+  only that list's size (section 4.1, triage).
+- **Slice B's null and threshold:** every sample star scrambled once, with the same scramble and `[null]` values and
+  seed as slice A's null, then slice B's detrend and search
+  ([provenance.json](../results/benchmarks/20261214T144119Z-longsearch-e4ddcd6-74b9/provenance.json): 30,176 stars
+  searched, 904 null signals). 0019's rule on slice B's groups, in `criteria/triage-b1.toml`, with the same
+  exclusions, set the threshold at a statistic of 16.99, from the 29,344 null stars left after the host exclusion,
+  with 1.03 false alarms expected over the sample
+  ([threshold.json](../results/benchmarks/20261214T184005Z-threshold-832fb64-532b/threshold.json)). The null group
+  that sets it traces back to its star's own transits, as 0019 describes, and the maintainer let it stand on
+  2026-12-14 (0045).
+- **Slice B's injection-recovery:** on 1,000 random production targets, two planets each, P log-uniform from 40 d to
+  the search's cap, Rp log-uniform over 0.5-16 R_Earth, b uniform, epoch uniform in phase, redrawn until three
+  transits have the search's minimum coverage on data; a match uses search-b1's `[match]`. At the production threshold
+  the search found 0.212 of the 1,987 injections at their period: none below an expected SNR of 15, 0.0101 from 15 to
+  20, 0.31 from 20 to 50 and 0.651 above 50
+  ([summary.md](../results/benchmarks/20261215T144527Z-benchmark-inject-2de7331-c03b/summary.md)). By radius, none
+  below 2 R_Earth, 0.0639 from 2 to 4, 0.382 from 4 to 8 and 0.6 from 8 to 16 (the `search` column of
+  [this summary.md](../results/benchmarks/20261215T212815Z-benchmark-triage-completeness-96f28cd-3892/summary.md)).
+  The map's period bins run from 40 to 300 d.
 
 ### 5.5 Numbers come from code
 Dossiers and reports are rendered from run outputs by templates. No number in a dossier, README, preprint draft or
@@ -536,6 +689,13 @@ In M2 the controls run inside the production search, alongside the sample. Each 
 ephemeris at the production threshold, with search-v2's `[match]` and `[benchmark]` rules; triage has no controls
 table of its own. A missed required planet makes the run invalid and triage refuses it; a missed non-required planet
 is a warning ([0011](decisions/0011-positive-controls-in-production.md)).
+
+Slice B's production search (M6) ran the eight long-period controls of
+[`benchmarks/known_long_planets.csv`](../benchmarks/known_long_planets.csv) the same way, at slice B's threshold
+(section 5.2 names the required five). All five were found at their period, each as its star's first group. Of the
+reported three, NGTS-34 b and HD 22946 d were found at their period below the threshold, and HD 28109 d at three
+times its period, also below it
+([controls.csv](../results/benchmarks/20261214T184706Z-longsearch-2de7331-3ff6/controls.csv)).
 
 ### 5.7 Provenance
 Each run directory carries `provenance.json`:
@@ -630,6 +790,9 @@ TRICERATOPS runs for its transit models, is GPL-2.0; tess-hunt's code is MIT and
     TESScut, SpiceyPy and SPICE
   - the same for the sources M3 added: TRICERATOPS, SIMBAD and NASA ADS, with ExoFOP's DOI for its target pages and
     contrast curves
+  - the TESS DDT program 105, which approved 2-min data for TIC 241522065 in Sectors 112 to 114, with the two
+    acknowledgements its office asks for, quoted (2026-11-15,
+    [approval.toml](../results/ddt/241522065-1/approval.toml))
 - **Raw data never enters git.** Only small results go under `results/`.
 
 ### 6.3 CI
@@ -700,7 +863,9 @@ Sector 112, and what the held signals need when their data land:
 M4 ran no re-vet, since no new data had landed; re-vets run when data land. It ran no search, null, threshold or
 triage and changed no criteria file. ExoFOP was asked about the RNAAS route (section 1.1); TFOP membership [T39] and
 paid photometry are revisited when ExoFOP answers or a signal passes. Sending the DDT proposal, depositing the package
-on Zenodo and making the repository public are the maintainer's steps, outside the repository.
+on Zenodo and making the repository public are the maintainer's steps, outside the repository. The TESS DDT office
+approved the proposal on 2026-11-15: 2-min data for TIC 241522065 in Sectors 112 to 114
+([approval.toml](../results/ddt/241522065-1/approval.toml)).
 
 Done when:
 - the DDT proposal for 241522065-1 is committed under `results/ddt/`, its numbers rendered from the published record,
@@ -736,7 +901,9 @@ its data is seen, and moved slice B to M6. M5 built:
   same runs ([0041](decisions/0041-revets-as-versions.md)).
 
 M5 runs no search, null, threshold, triage, vetting or TRICERATOPS run, and changes no criteria file or judging code
-(section 4.1, publish).
+(section 4.1, publish). After M5 merged, on 2026-11-15, the TESS DDT office approved 2-min data for TIC 241522065 in
+Sectors 112 to 114, so 241522065-1's new season has 2-min data coming
+([approval.toml](../results/ddt/241522065-1/approval.toml)).
 
 Done when:
 - decision 0042 is written and the "passed" bar and the dossier apply it, with tests;
@@ -746,24 +913,16 @@ Done when:
 - the re-vet minors are fixed, and the judging code is unchanged since M4;
 - this spec carries M5's amendments, CI is green, the milestone review is done, and M5 is merged with a merge commit.
 
-**FFI photometry checkpoint, 2027-02-15** (S112's FFIs plus about two weeks). If 241522065-1 has no S112 light curve
-its preregistered test can use (SPOC 2-min or TESS-SPOC) by then, the maintainer decides whether to build the
-project's own FFI photometry as a small milestone of its own. That milestone would add a product family and prove it
-on known planets with SPOC 2-min data in the same sectors (depth and timing). Since a held-out season needs training
-data in its own family, it would also make photometry of the old sectors' FFIs. It would write the decision record
+**FFI photometry checkpoint, retired on 2026-11-15.** The checkpoint of 2027-02-15 would have had the maintainer
+decide whether to build the project's own FFI photometry if 241522065-1 had no S112 light curve its preregistered
+test could use. The DDT office's approval of 2-min data for TIC 241522065 in Sectors 112 to 114 retired it (the
+maintainer, 2026-11-15). The question comes back only if those 2-min light curves aren't on MAST by the end of April
+2027. Our own photometry couldn't judge the deposited prediction anyway: the package names the products its test uses
+(SPOC 2-min or TESS-SPOC for 241522065-1). If it comes back, what the checkpoint weighed on 2026-11-02 still holds:
+FFI photometry is a product family vet-v3 doesn't know, so a held-out check on it needs a new criteria version, the
+old seasons photometered the same way, a way for a version to run under that criteria version
+([0041](decisions/0041-revets-as-versions.md) ties a version to the same criteria files), and the decision record
 [0040](decisions/0040-predictions-for-held-signals.md) requires before it touches the held stars.
-
-What the checkpoint weighs (2026-11-02):
-- S112's final 2-min target list, due about 2026-11-22, says sooner whether TIC 241522065 gets 2-min data. A granted
-  S112 light curve lands about 2027-02-10 to 02-24, from M4's 24 to 38 days between a sector's end and its 2-min light
-  curves, so it may not be on MAST on 2027-02-15.
-- Our own FFI photometry could cover S112 to S114 for 241522065 and the other FFI-only stars, but it can't judge the
-  deposited prediction: the package names the products its test uses (SPOC 2-min or TESS-SPOC for 241522065-1).
-- It is a product family vet-v3 doesn't know, so a held-out check on it needs a new criteria version, the old seasons
-  photometered the same way, and a way for a version to run under that criteria version, since
-  [0041](decisions/0041-revets-as-versions.md) ties a version to the same criteria files.
-- Its one payoff: a held-out result under a new criteria version that could pass 241522065-1 without its
-  preregistered test, if TESS-SPOC stays stalled and no 2-min data come.
 
 **Criteria decisions that wait on outside data** (2026-11-02). Not built. Each is a new criteria version, decided on
 controls for every signal before any outside data for these stars is looked at:
@@ -783,21 +942,81 @@ which wants two or three observational results before a citizen scientist joins 
 candidate's only blocker is a neighbour check the maintainer is willing to pay for, or after Gaia DR4 has been looked
 at.
 
-**M6: Slice B and its paired search**, designed after M5 merges and built over the winter. A long-period duo- and
-tri-transit search mode on the same light curves, with alias lists for the period. It meets the same bar as M2 and M3.
-Its design has to say what "passed" can mean for a duo- or tri-transit, which can rarely pass vet-v3's held-out
-check. A lead it should find unprompted: 410399327-1, killed at 34.94 d, whose usable dips all fall on even epochs,
-as a 69.878-day transit past the search's 40-day cap would. ExoFOP's note on TOI-7925.01 already names two of these
-dips, and any claim on them credits it ([410399327-1's call](../results/vetting/410399327-1/call.toml)). Sector 114's
-transit, due on 2027-02-25 at both periods, is a free check.
+**M6: Slice B, the long-period search.** The M6 design, which the maintainer approved on 2026-11-12 and amended on
+2026-11-15 after the DDT office's answer, found that the part of slice B the project can judge is narrower than duo-
+and tri-transits: signals of three or more transits past 40 d can be searched under the null rule, and those with
+transits in three or more seasons can pass vet-v3's bar as it stands (section 8, TESS's few next looks); pairs can't
+(section 3). M6 built:
+- the spring-path minors from M5's ledger and milestone review, and the density-prior fit's model curve on the
+  preprint's fold (2026-11-15, [0043](decisions/0043-the-preprint-for-a-pass.md));
+- the DDT approval's record, [approval.toml](../results/ddt/241522065-1/approval.toml), and what it asks of a paper:
+  the TESS mission and program 105 acknowledged where a paper's light curve holds the program's data, and the model
+  named in every paper's Use of LLMs paragraph (section 1.1; 0043);
+- slice B's search, the `longsearch` stage ([0044](decisions/0044-slice-b-three-transits.md)), its calibration and
+  criteria ([0045](decisions/0045-slice-b-calibrated-values.md)), and its null, threshold, production search with its
+  positive controls, and completeness map (sections 4.1, 5.4 and 5.6);
+- slice B's triage and its lists ([summary.md](../results/triage/20261215T165710Z-triage-96f28cd-8148/summary.md)).
+  Of the 333 signals at or above the threshold, one is shortlisted: 342784073-b1, at 54.56 d, with three transits, none
+  in a timing-suspect sector. The second list is empty: LEO-Vetter called none of the 18 signals novelty matched only
+  to SPOC TCE or ExoMiner rows a planet candidate
+  ([known_to_spoc.csv](../results/triage/20261215T165710Z-triage-96f28cd-8148/known_to_spoc.csv)). One more signal,
+  79531204-b1, passed novelty and LEO-Vetter and failed the pixel check at 18.5". The two-transit lists hold 186 pairs
+  on 80 stars, and one row each for 179 stars with more dips;
+- triage's completeness past 40 d: LEO-Vetter called 220 of the 421 injections the inject run recovered planet
+  candidates, and novelty passed 413
+  ([summary.md](../results/benchmarks/20261215T212815Z-benchmark-triage-completeness-96f28cd-3892/summary.md));
+- vet-v3 on two long-period controls for M7, TOI-1221.01 and TOI-4189.01, once with search-v2's detrend and once with
+  search-b1's (non-production runs `20261215T152842Z-vetting-run-2de7331-2cc2` and
+  `20261215T153446Z-vetting-run-2de7331-8482`, not published). Every outcome was the same under both; search-b1's
+  longer window kept more of each transit's depth. TOI-1221.01's held-out check predicted all four of its seasons;
+  TOI-4189.01's was inconclusive, since its transits fall in only two seasons and the check needs two training seasons
+  that hold a transit;
+- the LEO-Vetter look for slice A that [0029](decisions/0029-triage-completeness.md) left
+  ([0046](decisions/0046-leo-vetter-held-out-width.md), [the look](../results/benchmarks/leo-look-2026-12-16.md)):
+  odd_even and secondary fail injected planets on transits cut by gaps, on the search's period error and on the star's
+  red noise, not on the planet. The maintainer accepted `criteria/triage-v2.toml`, the held-out width at 1.0, on
+  2026-12-16. Under it the threshold on M2's null rose to SDE 20.85
+  ([threshold.json](../results/benchmarks/20261216T124631Z-threshold-f7befff-7e8f/threshold.json)), so slice A's
+  production search ran again at 20.85 with every required control found
+  ([controls.csv](../results/benchmarks/20261216T195600Z-search-f7befff-c0d5/controls.csv)), and triage under
+  triage-v2 ([summary.md](../results/triage/20261217T141113Z-triage-f7befff-2793/summary.md)) shortlisted 8 signals.
+  It adds 469810663-1 to the shortlist and 293099715-1 and 381840503-2 to the second list; it drops 296819076-1
+  (under 20.85, held in M3), 410399327-1 (odd_even, killed in M3) and the second list's 337885456-1. M2's triage run
+  stays the one M3 vetted from.
 
-The search work paired with slice B, also M6, takes up what M3 moved to it: a treatment for short-period variables,
-starting from M3's count ([0030](decisions/0030-short-period-variables.md)), and another look at LEO-Vetter's
-false-positive tests odd_even and secondary and at the 16 to 40 d bin ([0029](decisions/0029-triage-completeness.md)).
-A LEO-Vetter change needs a new threshold run and a new triage run, and is chosen on injections and controls only,
-never on which sample signals it would add. The treatment changes the search code, so it needs a new null, a new
-threshold and a new production search. The search code and `leo.py` stay frozen until every predicted season is
-judged or 2027-12-31 passes (section 4.1, publish), so either change before then waits on the maintainer's decision.
+The lead, TIC 410399327's dips at 69.878 d, wasn't used to choose any value. The production search found it
+unprompted at that period, as the star's first group, from four of its dips (S13, S67, S93 and S104), but below the
+threshold, so triage didn't judge it (search run `20261214T184706Z-longsearch-2de7331-3ff6`'s `signals.parquet`, not
+published; the [triage run's signals](../results/triage/20261215T165710Z-triage-96f28cd-8148/signals.csv) have no row
+for it). ExoFOP's note on TOI-7925.01 names two of these dips, and any claim on them credits it
+([410399327-1's call](../results/vetting/410399327-1/call.toml)). Sector 114's transit, due on 2027-02-25 at both
+34.94 d and 69.878 d, is a free check.
+
+M6 ran no vetting, review or call on a slice B signal, searched no two-transit signal for a pass, ran no re-vet and
+changed no frozen file or existing criteria file. The treatment for short-period variables
+([0030](decisions/0030-short-period-variables.md)) waits for a search milestone after the freeze ends: it changes the
+search code, so it needs a new null, a new threshold and a new production search.
+
+Done when:
+- decisions 0044, 0045 and 0046 are written, the maintainer accepted 0045 before the null started, and the
+  maintainer has answered 0046;
+- slice B's null, threshold, production search with its positive controls and injection run exist as production runs,
+  with the threshold, the controls' outcome and the completeness map published under `results/`;
+- slice B's triage run exists, and its shortlist, second list and two-transit lists are published under `results/`;
+- every new check has a negative-control test that makes it fail (section 5.2);
+- the spring-path minors are fixed;
+- the DDT approval is recorded, and the preprint's acknowledgements and Use of LLMs paragraph read as 0043 says, in a
+  specimen rendered again that the maintainer has read;
+- every frozen file is unchanged since M5;
+- this spec carries M6's amendments, CI is green, the milestone review is done, M6 is merged with a merge commit, and
+  the M7 design handoff is written.
+
+**M7: Vetting slice B's shortlist.** Designed once the shortlist exists, as M3 was designed after M2's: vetting
+342784073-b1, and the slice A signals triage-v2 adds, 469810663-1 on the shortlist and 293099715-1 and 381840503-2 on
+the second list ([0046](decisions/0046-leo-vetter-held-out-width.md)), under vet-v3's "passed" bar as it stands
+([0044](decisions/0044-slice-b-three-transits.md)). Its design reads the long-period controls' vets above and
+410399327's free check on 2027-02-25; the two-transit lists' pairs stay unvetted (0044). The spring re-vets take the
+machine first from February 2027.
 
 ## 8. Risks and open questions
 
@@ -805,26 +1024,25 @@ judged or 2027-12-31 passes (section 4.1, publish), so either change before then
   sample at once for that reason.
 - **Coverage gap and the QLP stall:** TESS-SPOC stops at S85, and QLP on MAST at a partial S105 with nothing for S106
   or later ([facts.toml](../results/ddt/241522065-1/facts.toml), read 2026-10-27), so FFI-only stars have no light
-  curves for S106 or later. Our own photometry stays out of scope unless the checkpoint of 2027-02-15 (section 7)
-  decides otherwise. The six held signals with a sector ahead are FFI-only in those sectors, their stars on none of
-  the 2-min target lists read that day, and S110 to S114 are their last sectors through S134
-  ([0039](decisions/0039-ddt-for-held-signals.md), [0040](decisions/0040-predictions-for-held-signals.md)). Those
-  sectors may never become light curves. They would if QLP resumed, if TESS-SPOC reached past S85, if a later 2-min
-  list added a star (a list can change before its sector) or a DDT ask was taken, or if the checkpoint started our
-  own photometry. MAST's listings read the same on 2026-10-30: MAST's QLP page says S99 to S104 were uploaded again
+  curves for S106 or later. Our own photometry stays out of scope: the FFI checkpoint was retired on 2026-11-15, and
+  its question comes back only if TIC 241522065's 2-min light curves aren't on MAST by the end of April 2027 (section
+  7). Five of the six held signals with a sector ahead are FFI-only in those sectors, their stars on none of the 2-min
+  target lists read that day; the sixth, 241522065-1, has 2-min data in S112 to S114 under the DDT office's approval
+  of 2026-11-15 ([approval.toml](../results/ddt/241522065-1/approval.toml)). S110 to S114 are the six's last sectors
+  through S134 ([0039](decisions/0039-ddt-for-held-signals.md), [0040](decisions/0040-predictions-for-held-signals.md)).
+  The other five's sectors may never become light curves.
+  They would if QLP resumed, if TESS-SPOC reached past S85, or if a later 2-min list added a star (a list can change
+  before its sector). MAST's listings read the same on 2026-10-30: MAST's QLP page says S99 to S104 were uploaded again
   as `v02`, but TIC 241522065's files there are still `v01`. `tess-hunt revet status` reads the listings again before
   every re-vet (section 4.1, vet).
-- **The DDT ask declined:** the TESS DDT office had not answered by 2026-10-30. If it declines and TESS-SPOC stays
-  stalled, 241522065-1's new season goes untested and no held signal can pass on TESS data alone, so the preprint
-  path waits (2026-11-02).
-- **A listing after our claim:** the TOI team may list a held signal, likeliest 241522065-1 if the DDT ask brings 2-min
-  data. Its novelty check then fails on the TOI row. [0042](decisions/0042-listings-after-our-claim.md) keeps that from
-  blocking a pass only for a listing on the signal's own star, first listed after the claim, with every disposition PC
-  or empty, and the record still shows novelty's fail. The rule can read as self-serving; it is narrow and was decided
-  before any spring data. A SPOC TCE from the same 2-min data still leaves novelty at `known_to_spoc`, which blocks a
-  shortlisted signal's pass; 241522065-1, a promoted second-list row, is not blocked by it. If the TOI team lists a
-  signal before its re-vet runs, TFOP's follow-up may decide it first, and the preprint records the order
-  (2026-11-02).
+- **A listing after our claim:** the TOI team may list a held signal, likeliest 241522065-1 now that the DDT program
+  brings it 2-min data. Its novelty check then fails on the TOI row.
+  [0042](decisions/0042-listings-after-our-claim.md) keeps that from blocking a pass only for a listing on the
+  signal's own star, first listed after the claim, with every disposition PC or empty, and the record still shows
+  novelty's fail. The rule can read as self-serving; it is narrow and was decided before any spring data. A SPOC TCE
+  from the same 2-min data still leaves novelty at `known_to_spoc`, which blocks a shortlisted signal's pass;
+  241522065-1, a promoted second-list row, is not blocked by it. If the TOI team lists a signal before its re-vet
+  runs, TFOP's follow-up may decide it first, and the preprint records the order (2026-11-02).
 - **30-min data:** a candidate seen mostly in 30-min data cannot be validated by TRICERATOPS alone; that is the case
   for the DDT ask.
 - **Unverified estimates:** the yield is an estimate. M2's runs replaced the sample-size and search-cost estimates
@@ -850,15 +1068,20 @@ judged or 2027-12-31 passes (section 4.1, publish), so either change before then
   0.945 of the recovered injections from 4 to 8 d planet candidates and 0.761 from 16 to 40 d, the bin that holds 401
   of the 769; odd_even and secondary failed 36 and 24 injections whose transits are identical and carry no secondary.
   The pixel check passed 16 of the 20 known planets, and [0033](decisions/0033-second-list-decisions.md) understands
-  the four fails. The maintainer's answer on 2026-10-22: no LEO-Vetter change now; M6's search work looks again
-  (section 7). If that is wrong, real planets LEO-Vetter fails stay missed until then.
+  the four fails. The maintainer's answer on 2026-10-22: no LEO-Vetter change then; M6 looked again. M6's look found
+  odd_even failing injected planets on transits cut by gaps, on the search's period error and on parities with no
+  transit, and secondary failing them on the star's red noise, and the maintainer accepted triage-v2's held-out width
+  of 1.0 durations on 2026-12-16: 29 of the 132 injections triage-v1 lost then pass, and 6 of the 637 it passed don't,
+  counted at SDE 20.24; triage-v2's threshold is 20.85, under which 6 of the 769 fall
+  ([0046](decisions/0046-leo-vetter-held-out-width.md)). Real planets LEO-Vetter fails for the other causes stay
+  missed.
 - **Planets on short-period variables:** the search can spend later ranks on a pulsator's other multiples, so
   completeness on those stars is low ([0008](decisions/0008-search-fix.md)). M3 counted them
   ([0030](decisions/0030-short-period-variables.md)): 778 of the 1,994 stars with a signal at or above the threshold
   have every signal there within 1.24% of n/m times one of them under 5 days, n and m from 1 to 5, each failed by
   LEO-Vetter as non_unique or sinusoidal. They hold 1,206 of the 2,993 signals, and the inject run recovered 12 of its
-  48 injections on them (0.250) against 757 of 1,952 on the other stars (0.388). The treatment moves to M6's search
-  work (section 7).
+  48 injections on them (0.250) against 757 of 1,952 on the other stars (0.388). The treatment changes the search
+  code, so it waits for a search milestone after the freeze ends (section 7, M6).
 - **QLP S99-S104 timing:** their timestamps are wrong until MAST redelivers them [L8]. An ephemeris-independent
   comparison with SPOC puts every reliable median offset within 10 minutes, the largest -6.50 min
   ([output](../results/benchmarks/qlp-timing-robust-2026-10-13.txt)). Detection tolerates minutes. vet-v3 leaves those
@@ -982,11 +1205,48 @@ judged or 2027-12-31 passes (section 4.1, publish), so either change before then
   signal before any outside data are used; until then no held signal that needs one can pass.
 - **Predictions that may stay untested:** four of the six predicted signals have training data only in the PDCSAP
   family, and TESS-SPOC's FFI light curves stop at S85, so only SPOC 2-min data can test their new season. None of the
-  six stars is on the 2-min target lists read on 2026-10-27 ([facts.toml](../results/predictions/facts.toml)), and
-  only 241522065-1 has a DDT proposal, which the TESS office may not take. A season with no data the test can use in
-  a light curve fetched before 2027-12-31 stays untested ([0040](decisions/0040-predictions-for-held-signals.md),
-  [0041](decisions/0041-revets-as-versions.md)).
-- **RNAAS eligibility** is unknown until exofop-support answers.
+  six stars is on the 2-min target lists read on 2026-10-27 ([facts.toml](../results/predictions/facts.toml)). The
+  DDT office approved 241522065-1's proposal on 2026-11-15, and S112's final 2-min target list holds TIC 241522065
+  (read 2026-11-28), so its season now has 2-min data coming
+  ([approval.toml](../results/ddt/241522065-1/approval.toml)); the other five are on none of the lists read. A
+  season with no data the test can use in a light curve fetched before 2027-12-31 stays untested
+  ([0040](decisions/0040-predictions-for-held-signals.md), [0041](decisions/0041-revets-as-versions.md)).
+- **RNAAS eligibility:** ExoFOP support answered on 2026-11-18; section 1.1 gives the answer and what follows from it.
+- **LEO-Vetter past 40 d:** LEO-Vetter's paper requires three or more transits and capped its own search at 40 d
+  [T49], and slice B's signals have few transits each. triage-b1's `rubble` of 0.5 drops a transit only when half or
+  less of its fit window is on data (triage-v1's 0.75 dropped it at three quarters or less), so a planet with three
+  transits doesn't fail `invalid_transits` when one has more than half its fit window on data
+  ([0045](decisions/0045-slice-b-calibrated-values.md)), and triage's completeness measures what the tests cost:
+  LEO-Vetter called 220 of the 421 recovered injections planet candidates, with secondary its most frequent
+  false-positive fail (76) and `data_gapped` its most frequent false-alarm fail (39)
+  ([summary.md](../results/benchmarks/20261215T212815Z-benchmark-triage-completeness-96f28cd-3892/summary.md)).
+- **Long transits and the detrend window:** slice B's boxes run to 20 h, and search-b1's biweight window is 2.0 d
+  against search-v2's 1.2 d; the calibration's trial at 3.0 d found fewer injections
+  ([0045](decisions/0045-slice-b-calibrated-values.md)). A longer window leaves more of a star's variability in the
+  light curve; the null and the injection run measure that cost, since both ran with it. `vet.py` takes its detrend
+  from the search criteria file it's given, so M7 chooses the window vet-v3 reads; on the two long-period controls the
+  outcomes were the same under both (section 7, M6).
+- **Artefacts at long durations:** the artefact rule dropped 149,998 of the production search's 211,089 single dips
+  ([provenance.json](../results/benchmarks/20261214T184706Z-longsearch-2de7331-3ff6/provenance.json)). A real transit
+  that falls on a flagged time is lost with them; the injection run, which flags the same times, counts that loss in
+  its completeness.
+- **Real single dips in the null:** a scramble moves each orbit's cadences intact, so a star's real dips survive it as
+  dips and can line up into a null group. The null group that sets the threshold traces back to its star's own
+  transits: 69% of its in-transit cadences fall in the transits of a 49.41 d signal the unscrambled search finds on
+  that star, and the maintainer let it stand ([0045](decisions/0045-slice-b-calibrated-values.md),
+  [threshold.json](../results/benchmarks/20261214T184005Z-threshold-832fb64-532b/threshold.json)). As in slice A, a
+  real signal the host exclusion misses can only raise the threshold, so the error is conservative.
+- **Two-transit planets missed by design:** from 100 d up, more planets show exactly two transits than three or more
+  (section 3), and slice B searches none of them for a pass. The two-transit lists publish the pairs at or above the
+  threshold, without vetting.
+- **Planets slice B misses:** the search found 0.212 of its injections and none below an expected SNR of 15 (section
+  5.4). Two of its known long-period planets, NGTS-34 b and HD 22946 d, sit below the threshold, and HD 28109 d,
+  whose transit times wander, was found only at three times its period, below the threshold too (section 5.6).
+- **TESS's few next looks:** fewer than half the sample stars get any sector from 108 to 134, a median of 2 each
+  (section 3), so a slice B signal's next transit may fall in no sector. vet-v3's held-out check needs two tested
+  seasons (`src/tess_hunt/checks/holdout.py`), each with two training seasons that hold a transit
+  (`min_training_seasons` in `criteria/vet-v3.toml`'s `[holdout]`), so a slice B signal with transits in fewer than
+  three seasons can't pass it (section 7, M6).
 
 ## 9. Sources
 
@@ -1060,7 +1320,21 @@ M5's facts were read on 2026-10-30 from the pages below, the M5 design's sources
 - https://exofop.ipac.caltech.edu/tess/news.php and https://exofop.ipac.caltech.edu/tess/candidate_help.php: the CTOI
   and RNAAS rules (section 1.1), unchanged
 - https://joss.readthedocs.io/en/latest/submitting.html and https://joss.readthedocs.io/en/latest/policies.html:
-  JOSS's six-month rule and its policy on generative AI (section 1.1)
+  JOSS's six-month rule, its policy on generative AI and its ask that submissions show the human contributions
+  (section 1.1)
 - https://lco.global/sales/networktime/: LCO's network time prices (section 7)
 - https://www.cosmos.esa.int/en/web/gaia/dr4: Gaia DR4's content, read from search results (section 8)
 - MAST's QLP and TESS-SPOC HLSP directories and SPOC's bulk download scripts, read with curl (section 8)
+
+M6's sources, from the M6 design and its build, added here on 2026-12-16.
+
+- Hawthorn et al. 2024 [L25] and Montalto et al. 2020, https://arxiv.org/abs/2008.09832: published two-transit
+  searches, single dips first (section 3)
+- Cooke et al. 2021, https://arxiv.org/abs/2011.05832: TESS's two-transit periods (section 3)
+- Kunimoto et al. 2025 [T49] and LEO-Vetter 1.2.0's code [T10]: three transits, the 40 d cap (sections 3 and 8)
+- https://tess.mit.edu/science/ddt/: the DDT program's number, 105, read 2026-11-16 (section 4.1, publish)
+- https://tess.mit.edu/public/target_lists/target_lists.html: S112's final 2-min target list, `all_targets_S112_v1.csv`,
+  read 2026-11-28 (sections 4.1 and 8)
+- The TESS DDT office's approval of 2026-11-15, an email, recorded in
+  [results/ddt/241522065-1/approval.toml](../results/ddt/241522065-1/approval.toml)
+- ExoFOP support's answer of 2026-11-18, an email, and [R4] (section 1.1)

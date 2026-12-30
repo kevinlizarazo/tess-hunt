@@ -1,0 +1,19 @@
+first_pass,when,duration_hours,share_of_dips,dips
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),2.0,0.18,301321
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),3.0,0.0768,301321
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),4.5,0.043,301321
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),6.0,0.0386,301321
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),8.0,0.0481,301321
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),10.0,0.0486,301321
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),13.0,0.0676,301321
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),16.0,0.073,301321
+20261117T171100Z-longsearch-fe55419-0fba,before the fix (T0),20.0,0.4243,301321
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",2.0,0.3045,211089
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",3.0,0.1345,211089
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",4.5,0.0803,211089
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",6.0,0.0774,211089
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",8.0,0.0867,211089
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",10.0,0.0832,211089
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",13.0,0.0824,211089
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",16.0,0.084,211089
+20261207T144729Z-longsearch-87250e0-cbf6,"after it (T1 to T8, T12, T13)",20.0,0.0671,211089

@@ -112,7 +112,13 @@ def sort_rows(
 ) -> tuple[list[dict], list[dict]]:
     """The TOI and CTOI rows among `snapshot_rows`, the snapshot's rows on the signal's star, split into those decision
     0042 excepts, each with its first-listed date and dispositions, and those it keeps, each with the reason. A row is
-    found among ExoFOP's rows of its own kind only."""
+    found among ExoFOP's rows of its own kind only. Rows of more than one star raise: a star's ExoFOP record can list
+    a neighbour's TOI, which 0042 never excepts."""
+    tics = sorted(set(snapshot_rows["tic"].tolist()))
+    if len(tics) > 1:
+        raise ValueError(
+            f"sort_rows takes the rows of one star, not of TIC {', '.join(str(t) for t in tics)}"
+        )
     listed: dict[tuple[str, str], list[dict]] = {}
     for kind, (rows, field) in ROWS.items():
         for row in exofop[rows]:
@@ -192,6 +198,9 @@ def _snapshot(made: dict, run_id: str) -> Path:
     if made.get("catalogs") is None:
         raise SystemExit(f"{run_id} recorded no catalog snapshot")
     snapshot = catalogs_dir() / made["catalogs"]
+    # snapshot_inputs names a v1 snapshot's files for a directory that isn't there.
+    if not snapshot.is_dir():
+        raise SystemExit(f"snapshot directory {snapshot} is missing; {run_id} vetted with it")
     for name, path in snapshot_inputs(snapshot).items():
         if not path.is_file() or sha256_file(path) != made["inputs"].get(name, {}).get("sha256"):
             raise SystemExit(
@@ -213,6 +222,9 @@ def cmd_claims(args) -> int:
     made_from = json.loads((args.literature / "provenance.json").read_text())["vetting_run"]
     if made_from != run_id:
         raise SystemExit(f"literature run {literature_id} was made from {made_from}, not {run_id}")
+    # With no names, _vetted would take every signal of the vetting run, and none would have a record.
+    if not records:
+        raise SystemExit(f"literature run {literature_id} records no signal")
     names = args.signals or sorted(records)
     unsearched = [name for name in names if name not in records]
     if unsearched:

@@ -1,0 +1,108 @@
+{
+  "argv": [
+    "tess-hunt",
+    "longsearch",
+    "--targets",
+    "$TESS_HUNT_DATA/runs/20261013T031523Z-targets-cce2f6e-b0d4/targets.parquet",
+    "--catalogs",
+    "$TESS_HUNT_DATA/catalogs/2026-10-13",
+    "--criteria",
+    "criteria/search-b1.toml",
+    "--baseline-search",
+    "$TESS_HUNT_DATA/runs/20261014T205855Z-search-fe29585-cdf2",
+    "--threshold",
+    "$TESS_HUNT_DATA/runs/20261214T184005Z-threshold-832fb64-532b/threshold.json",
+    "--controls",
+    "benchmarks/known_long_planets.csv",
+    "--control-targets",
+    "$TESS_HUNT_DATA/m6/control_targets.parquet",
+    "--production",
+    "--workers",
+    "16"
+  ],
+  "artefacts": {
+    "artefact_p": 1e-10,
+    "artefact_window_days": 0.15,
+    "run_id": "20261214T184706Z-longsearch-2de7331-3ff6"
+  },
+  "baseline_search": "20261014T205855Z-search-fe29585-cdf2",
+  "criteria": [
+    {
+      "file": "criteria/search-b1.toml",
+      "sha256": "4ec0991359af6a5d78307082dcd1d67d6a7546ebd9fba3e165733029798ad57a"
+    }
+  ],
+  "ended_at": "2026-12-14T21:54:21.309610+00:00",
+  "git": {
+    "commit": "2de7331f4db207070db6df51d70576497db4877e",
+    "dirty_paths": []
+  },
+  "inputs": {
+    "baseline_stars": {
+      "file": "stars.parquet",
+      "sha256": "5df0ad602e76b600653063dc4e0d389c3c6d6686ca087a9e52e9d3de977deb8d"
+    },
+    "control_targets": {
+      "file": "control_targets.parquet",
+      "sha256": "673b1efc1a758d88e819fc32e444610865314078c51e4eb2d0a51761df37d8d7"
+    },
+    "controls": {
+      "file": "known_long_planets.csv",
+      "sha256": "9fde2c6f9812ee2ded7f8ffbd2300172f1de1ed6a3c16ada2d491f7d96c4a92e"
+    },
+    "ctoi.csv": {
+      "file": "ctoi.csv",
+      "sha256": "1059ac9235aa11d4bf914153ddc0278431709f090607497325a9b7c208911bb4"
+    },
+    "pscomppars.csv": {
+      "file": "pscomppars.csv",
+      "sha256": "c7281981ad065f2b91fcc5871c449167051a80b187ffd63f4930090b1c74778a"
+    },
+    "targets": {
+      "file": "targets.parquet",
+      "sha256": "04029fd9f9172976d43bf9669938072560a92c900bb1d2f29d06fed27f333dbb"
+    },
+    "threshold": {
+      "file": "threshold.json",
+      "sha256": "665c68941037afdf95c7036ebb5b73f730a9cbad4c17f30ceebde210dc305100"
+    },
+    "toi.csv": {
+      "file": "toi.csv",
+      "sha256": "f8c8085178780e343a7e84dc8938023fada22a5bfbf895265ba1916624f1cd0b"
+    }
+  },
+  "production": true,
+  "python": "3.12.14",
+  "run_id": "20261214T184706Z-longsearch-2de7331-3ff6",
+  "sample": null,
+  "scramble": null,
+  "search_code_sha256": "6afe740583ff1ceaf767282a83de4925040b8e712970f7ebc3de0a632e651881",
+  "stage": "longsearch",
+  "started_at": "2026-12-14T18:47:06.974723+00:00",
+  "summary": {
+    "artefact_bins": 2042,
+    "control_rows": 7,
+    "control_signals": 8,
+    "controls_missed": [
+      "282.03",
+      "HD 22946 d",
+      "NGTS-34 b"
+    ],
+    "controls_required_missed": [],
+    "controls_valid": true,
+    "dips": 211089,
+    "dips_dropped": 149998,
+    "lc_changed_not_in_baseline": 19,
+    "pairs": 118791,
+    "signals": 711,
+    "stars": 30195,
+    "status_lc_changed": 19,
+    "status_ok": 30176
+  },
+  "threshold": {
+    "file": "threshold.json",
+    "run_id": "20261214T184005Z-threshold-832fb64-532b",
+    "value": 16.994248679509152
+  },
+  "uv_lock_sha256": "a76f6b19a0171535a5eb596f5dfa3b4a8b908c48c34c27f447b9b8cd1cf70824"
+}

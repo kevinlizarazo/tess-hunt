@@ -1,0 +1,12 @@
+kind,test,injections
+fa_failed,bad_shape,1
+fa_failed,chases,24
+fa_failed,chi,1
+fa_failed,data_gapped,39
+fa_failed,invalid_transits,11
+fa_failed,non_unique,23
+fa_failed,single_event,2
+fa_failed,weak,3
+fp_failed,odd_even,10
+fp_failed,secondary,76
+unknown,odd_even,49

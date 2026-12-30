@@ -6,17 +6,18 @@ import math
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from tess_hunt import longsearch
 from tess_hunt.catalogs import known_ephemerides, load_known, snapshot_inputs
-from tess_hunt.config import Criteria, lc_dir, load_criteria
+from tess_hunt.config import Criteria, lc_dir, load_criteria, runs_dir
 from tess_hunt.detrend import detrend
 from tess_hunt.ephemeris import Ephemeris, ephemeris_match, in_transit
 from tess_hunt.leo import leo_flux
+from tess_hunt.leo_artefacts import bins_by_star, excludes_artefacts, leo_exclude
 from tess_hunt.lightcurve import LightCurve
 from tess_hunt.pool import run_jobs
 from tess_hunt.provenance import repo_root, scrub, sha256_file, start_run
@@ -33,9 +34,10 @@ from tess_hunt.search import (
 # nothing, so this is not a criterion.
 OWN_TRANSITS_SHARE = 0.5
 
-# LEO-Vetter's code is the leo-vetter that uv.lock pins and this wrapper; its settings are criteria, and the
-# detrend and light-curve code it calls is in the search code hash, both checked apart.
+# LEO-Vetter's code is the leo-vetter that uv.lock pins, this wrapper and the mask of its input; its settings are
+# criteria, and the detrend and light-curve code it calls is in the search code hash, both checked apart.
 LEO_WRAPPER = "src/tess_hunt/leo.py"
+LEO_ARTEFACTS = "src/tess_hunt/leo_artefacts.py"
 
 # The trace-back's fields when it cannot say either way.
 UNTRACED = {
@@ -149,8 +151,15 @@ def _leo_job(job: dict) -> dict:
         "unknown": [],
     }
     try:
-        lc = LightCurve.load(lc_dir() / f"{int(row['tic'])}.npz")
-        lc, exclude = search_input(lc, job["known"], job["search"], job["seed"])
+        observed = LightCurve.load(lc_dir() / f"{int(row['tic'])}.npz")
+        bins = job.get("leo_artefacts")
+        if bins is None:
+            lc, exclude = search_input(observed, job["known"], job["search"], job["seed"])
+        else:
+            lc, known, order = longsearch.search_input(
+                observed, job["known"], job["search"], job["seed"]
+            )
+            exclude = leo_exclude(observed.time, observed.sector, known, bins, order)
         others = [Ephemeris(o["period"], o["t0"], o["duration"]) for o in job["others"]]
         eph = Ephemeris(row["period"], row["t0"], row["duration"], row["depth"])
         result, outcome, _ = leo_flux(
@@ -181,7 +190,13 @@ def _leo_job(job: dict) -> dict:
 
 
 def own_transits(
-    lc: LightCurve, star: Mapping, known: list[Ephemeris], crit: Mapping, seed: int, eph: Ephemeris
+    lc: LightCurve,
+    star: Mapping,
+    known: list[Ephemeris],
+    crit: Mapping,
+    seed: int,
+    eph: Ephemeris,
+    artefacts: Mapping | None = None,
 ) -> dict:
     """Whether a null signal is made of a real signal's own transits. The scramble can leave three or four
     of a planet's or binary's transits evenly spaced by chance, at a period that is no harmonic of the real
@@ -190,20 +205,23 @@ def own_transits(
     cadences are traced back through the scramble: built when at least OWN_TRANSITS_SHARE of them fall
     inside the transits of one signal found there. Evidence for the maintainer's review; it changes no rule.
 
+    A slice B null's star is searched by the dips engine with `artefacts`' bins dropped
+    (longsearch.search_flat): the null's own bins, which are in real time, so they hold unscrambled.
+
     The cadences are every unmasked one inside the null signal's transits on the scrambled light curve. For
     a signal of rank 2 or lower they include cadences the null search had already masked for the star's
     higher-ranked signals, which that search never saw."""
     rstar, mstar, _ = star_params(star)
+    rho = stellar_density(star, rstar, mstar)
     plain, exclude = search_input(lc, known, crit, None)
     flat = detrend(plain, crit["detrend"], exclude=exclude)
-    found = search_star(
-        flat, rstar, mstar, crit["search"], stellar_density(star, rstar, mstar)
-    ).signals
-    # search_input keeps the scramble's order to itself; a light curve whose flux is each cadence's index
-    # comes out of the same steps carrying it.
-    index = replace(lc, flux=np.arange(len(lc.time), dtype=float))
-    scrambled, dropped = search_input(index, known, crit, seed)
-    cadences = scrambled.flux[in_transit(scrambled.time, eph) & ~dropped].astype(int)
+    if crit["search"]["engine"] == "dips":
+        found = longsearch.search_flat(flat, rho, crit["search"], artefacts)[1]
+    else:
+        found = search_star(flat, rstar, mstar, crit["search"], rho).signals
+    # longsearch.search_input scrambles as search.search_input does and keeps the scramble's order.
+    scrambled, dropped, order = longsearch.search_input(lc, known, crit, seed)
+    cadences = order[in_transit(scrambled.time, eph) & ~dropped]
     out = {**UNTRACED, "n_cadences": len(cadences)}
     if len(cadences) == 0:
         return {**out, "reason": "no cadence of the null signal is in transit"}
@@ -230,7 +248,9 @@ def _own_transits_job(job: dict) -> dict:
     try:
         lc = LightCurve.load(lc_dir() / f"{int(row['tic'])}.npz")
         eph = Ephemeris(row["period"], row["t0"], row["duration"])
-        return own_transits(lc, job["star"], job["known"], job["search"], job["seed"], eph)
+        return own_transits(
+            lc, job["star"], job["known"], job["search"], job["seed"], eph, job.get("artefacts")
+        )
     except Exception as exc:  # a failed trace-back says nothing either way
         return {**UNTRACED, "reason": scrub(f"{type(exc).__name__}: {exc}")}
 
@@ -250,6 +270,14 @@ def check_mask_snapshot(provenance: dict, snapshot: Path, masked_by: str) -> Non
             )
 
 
+def search_code_now(provenance: dict) -> str:
+    """This checkout's hash of the code the run behind `provenance` searched with: slice B's for a
+    longsearch run, slice A's otherwise."""
+    if provenance.get("stage") == "longsearch":
+        return longsearch.code_sha256(repo_root())
+    return search_code_sha256(repo_root())
+
+
 def check_reproducible(provenance: dict, targets: Path, ran: str) -> Criteria:
     """Refuse a --targets, search criteria file or search code other than the ones the run behind
     `provenance` used, and return its search criteria. Search code runs again on that run's light curves
@@ -261,29 +289,77 @@ def check_reproducible(provenance: dict, targets: Path, ran: str) -> Criteria:
     crit_search = load_criteria(Path(provenance["criteria"][0]["file"]))
     if crit_search.sha256 != provenance["criteria"][0]["sha256"]:
         raise SystemExit(f"the search criteria file changed since the {ran} ran")
-    if search_code_sha256(repo_root()) != provenance.get("search_code_sha256"):
+    if search_code_now(provenance) != provenance.get("search_code_sha256"):
         raise SystemExit(f"the search code changed since the {ran} ran")
     return crit_search
 
 
-def check_leo_code(provenance: dict, root: Path, wrapper: str = LEO_WRAPPER) -> list[str]:
+def check_leo_code(provenance: dict, root: Path, *wrappers: str) -> list[str]:
     """Why LEO-Vetter in the checkout at `root` may not judge as it did in the run behind `provenance`;
     empty when it judges the same. A threshold counts the null signals LEO-Vetter passed, so a stage that
-    judges signals against it must run the same LEO-Vetter. `wrapper` is our code around the part of
-    LEO-Vetter in question: the flux tests' by default, `pixels.py` for the pixel check."""
+    judges signals against it must run the same LEO-Vetter. `wrappers` are our code around the part of
+    LEO-Vetter in question: the flux tests' wrapper by default, leo_wrappers' where a stage judges
+    against a threshold or a triage run, `pixels.py` for the pixel check."""
     problems = []
     if sha256_file(root / "uv.lock") != provenance["uv_lock_sha256"]:
         problems.append("uv.lock differs from the one the run used")
     commit = provenance["git"]["commit"]
-    # The commit's wrapper is the run's only when the run's tree had not changed it.
-    if wrapper in provenance["git"]["dirty_paths"]:
-        problems.append(f"{wrapper} had uncommitted changes when the run ran")
-    ran = subprocess.run(["git", "show", f"{commit}:{wrapper}"], cwd=root, capture_output=True)
-    if ran.returncode != 0:
-        problems.append(f"{wrapper} at {commit[:7]} cannot be read from this checkout")
-    elif ran.stdout != (root / wrapper).read_bytes():
-        problems.append(f"{wrapper} differs from the one at {commit[:7]}")
+    for wrapper in wrappers or (LEO_WRAPPER,):
+        # The commit's wrapper is the run's only when the run's tree had not changed it.
+        if wrapper in provenance["git"]["dirty_paths"]:
+            problems.append(f"{wrapper} had uncommitted changes when the run ran")
+        ran = subprocess.run(["git", "show", f"{commit}:{wrapper}"], cwd=root, capture_output=True)
+        if ran.returncode != 0:
+            problems.append(f"{wrapper} at {commit[:7]} cannot be read from this checkout")
+        elif ran.stdout != (root / wrapper).read_bytes():
+            problems.append(f"{wrapper} differs from the one at {commit[:7]}")
     return problems
+
+
+def leo_wrappers(provenance: dict, root: Path, crit_triage: Criteria) -> tuple[str, ...]:
+    """The wrappers check_leo_code compares for a stage judging under `crit_triage` against the run
+    behind `provenance`: leo.py, and the mask of LEO-Vetter's input when the criteria turn the mask
+    on or the run's commit has it. A run from before the mask never masked, and with the switch off
+    this checkout masks nothing either, so leo.py alone decides. Asking the commit as well keeps every
+    later run checked, whatever excludes_artefacts comes to read."""
+    commit = provenance["git"]["commit"]
+    had = subprocess.run(
+        ["git", "cat-file", "-e", f"{commit}:{LEO_ARTEFACTS}"], cwd=root, capture_output=True
+    )
+    if excludes_artefacts(crit_triage) or had.returncode == 0:
+        return LEO_WRAPPER, LEO_ARTEFACTS
+    return (LEO_WRAPPER,)
+
+
+def artefacts_read(run: Path, provenance: dict) -> Path:
+    """The artefact file a longsearch or inject run read from another run, refused unless it is
+    still the file the run read."""
+    source = provenance["artefacts"]["run_id"]
+    path = runs_dir() / source / "artefacts.parquet"
+    read = provenance["inputs"].get("artefacts", {}).get("sha256")
+    if not path.is_file() or sha256_file(path) != read:
+        raise SystemExit(f"{source}/artefacts.parquet is not the artefact file {run.name} read")
+    return path
+
+
+def artefact_file(run: Path, provenance: dict, criteria: Path) -> Path:
+    """The file of the artefact bins a longsearch run dropped dips in, for `criteria`'s [leo_metrics]
+    exclude_artefacts to leave out of LEO-Vetter's input: the run's own, or the file it read from
+    another run, refused unless it is that file. A run with no artefact bins, as slice A's, is
+    refused: the switch would leave nothing out, and the criteria would say it had."""
+    made = provenance.get("artefacts")
+    if not made:
+        raise SystemExit(
+            f"{criteria.name} sets [leo_metrics] exclude_artefacts, but {run.name} has no "
+            "artefact bins to leave out"
+        )
+    if made["run_id"] == provenance.get("run_id"):
+        # Bins the run made are its own file, which a finished run keeps read-only.
+        path = run / "artefacts.parquet"
+        if not path.is_file():
+            raise SystemExit(f"{run.name} has no artefacts.parquet, the bins it dropped dips in")
+        return path
+    return artefacts_read(run, provenance)
 
 
 def _searched(stars: pd.DataFrame) -> dict[int, str]:
@@ -330,10 +406,30 @@ def load_v2_catalog(snapshot: Path) -> pd.DataFrame:
     return known
 
 
+def check_production_null(null: Path, provenance: dict) -> None:
+    """Refuse, for a production threshold, a null that was not a production run, searched only a
+    --sample of the targets, or took its artefact bins from another run: a production threshold
+    counts the false alarms of every target, searched as the production search searches them."""
+    if provenance.get("production") is not True:
+        raise SystemExit(f"{null.name} is not a production null; a production threshold needs one")
+    if provenance.get("sample") is not None:
+        raise SystemExit(
+            f"{null.name} searched only a --sample of the targets; a production threshold needs "
+            "a null of every target"
+        )
+    source = (provenance.get("artefacts") or {}).get("run_id")
+    if source is not None and source != provenance.get("run_id"):
+        raise SystemExit(
+            f"{null.name} took its artefact bins from {source}; a production null makes its own"
+        )
+
+
 def cmd_threshold(args) -> int:
     null_prov = json.loads((args.null / "provenance.json").read_text())
     if null_prov["ended_at"] is None or null_prov.get("scramble") is None:
         raise SystemExit(f"{args.null.name} is not a finished null (scrambled) search")
+    if args.production:
+        check_production_null(args.null, null_prov)
     check_mask_snapshot(null_prov, args.mask_catalogs, "null")
     crit_search = check_reproducible(null_prov, args.targets, "null")
     crit_triage = load_criteria(args.criteria_triage)
@@ -370,9 +466,18 @@ def cmd_threshold(args) -> int:
         null_stars, sorted({int(t) for t in candidates["tic"]}), args.workers, "null"
     )
     stars = pd.read_parquet(args.targets).set_index("tic")
+    slice_b = crit_search["search"]["engine"] == "dips"
+    leave_out = excludes_artefacts(crit_triage)
+    if leave_out:
+        artefacts_file = artefact_file(args.null, null_prov, args.criteria_triage)
+    else:
+        artefacts_file = args.null / "artefacts.parquet" if slice_b else None
+    artefacts = None if artefacts_file is None else pd.read_parquet(artefacts_file)
     run = start_run("threshold", [crit_search, crit_triage], args.production, sys.argv)
     run.record_input("null_signals", args.null / "signals.parquet")
     run.record_input("null_stars", args.null / "stars.parquet")
+    if artefacts_file is not None:
+        run.record_input("null_artefacts", artefacts_file)
     run.record_input("targets", args.targets)
     for name, path in snapshot_inputs(args.catalogs).items():
         run.record_input(name, path)
@@ -405,6 +510,10 @@ def cmd_threshold(args) -> int:
             }
             for row in rows
         ]
+        if leave_out:
+            window = crit_search["artefacts"]["artefact_window_days"]
+            bins = bins_by_star(artefacts, window, [j["star"] for j in jobs])
+            jobs = [{**j, "leo_artefacts": bins[j["star"]["tic"]]} for j in jobs]
         return run_jobs(_leo_job, jobs, args.workers)
 
     value, evaluated = compute_threshold(candidates, evaluate, cfg["batch"])
@@ -417,10 +526,28 @@ def cmd_threshold(args) -> int:
         (int(r["tic"]), int(r["rank"])): r
         for r in [*top, *([threshold_row] if threshold_row else [])]
     }
+    trace_jobs = [job(r) for r in traced.values()]
+    if slice_b:
+        # The unscrambled star is searched as the production search would search it, with the null's
+        # own artefact bins dropped: they are in real time, so they hold unscrambled.
+        window = crit_search["artefacts"]["artefact_window_days"]
+        flagged = longsearch.flagged_bins(artefacts, window)
+        placed = longsearch.cameras([j["star"] for j in trace_jobs])
+        trace_jobs = [
+            {
+                **j,
+                "artefacts": {
+                    "flagged": flagged,
+                    "cameras": placed.get(j["star"]["tic"], {}),
+                    "window": window,
+                },
+            }
+            for j in trace_jobs
+        ]
     own = dict(
         zip(
             traced,
-            run_jobs(_own_transits_job, [job(r) for r in traced.values()], args.workers),
+            run_jobs(_own_transits_job, trace_jobs, args.workers),
             strict=True,
         )
     )
